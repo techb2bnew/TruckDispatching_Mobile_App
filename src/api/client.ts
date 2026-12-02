@@ -72,7 +72,7 @@ async function parse<T>(res: Response): Promise<T> {
   const json = text ? safeJson(text) : undefined;
   if (!res.ok) {
     const err = (json as { error?: { code?: string; message?: string; details?: unknown } } | undefined)?.error;
-    throw new ApiError(res.status, err?.code ?? 'HTTP_' + res.status, err?.message ?? `Request failed (${res.status})`, err?.details);
+    throw new ApiError(res.status, err?.code ?? 'HTTP_' + res.status, err?.message ?? `Request failed (${res.status})`, json);
   }
   return json as T;
 }

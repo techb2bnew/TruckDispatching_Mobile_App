@@ -3,7 +3,7 @@ import { LinearGradient } from '../components/Gradient';
 import { router, useLocalSearchParams } from '../lib/router';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
-import { getLoads, sendBrokerEmailForLoad } from '../api';
+import { getLoads, sendBrokerEmailForLoad, friendlyError } from '../api';
 import { Glass, Screen } from '../components/glass';
 import { Header, PressScale } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
@@ -33,7 +33,7 @@ export default function Compose() {
       const session = await sendBrokerEmailForLoad(loadId, body.trim(), subject.trim() || undefined);
       router.replace(`/mail/${session.id}`);
     } catch (e) {
-      Alert.alert('Could not send', (e as Error).message);
+      Alert.alert('Could not send', friendlyError(e));
       setBusy(false);
     }
   };

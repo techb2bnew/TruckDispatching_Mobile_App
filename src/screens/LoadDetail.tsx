@@ -17,6 +17,7 @@ export default function LoadDetail() {
 
 function rows(l: ApiLoad): [string, string][] {
   const out: [string, string | undefined | null][] = [
+    ['ID', l.referenceId],
     ['Pickup', `${placeLabel(l.trip.origin)} · ${pickupLabel(l.trip.origin)}`],
     ['Delivery', `${placeLabel(l.trip.destination)} · ${pickupLabel(l.trip.destination)}`],
     ['Trip', `${l.trip.tripMiles} mi · ${l.trip.appointmentType}`],

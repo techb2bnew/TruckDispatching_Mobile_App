@@ -6,11 +6,12 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import { changePassword, getProfile, parseProfile, updateMe } from '../api';
+import { changePassword, friendlyError, getProfile, getSettings, parseProfile, updateMe, updateSettings } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LinearGradient } from '../components/Gradient';
@@ -18,13 +19,40 @@ import { Glass, Screen } from '../components/glass';
 import { Avatar, Header, PressScale, ThemeToggle } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
 import { hueOf } from '../lib/format';
-import { radius, useThemed, type Palette } from '../theme';
+import { radius, toggleTheme, useThemed, type Palette } from '../theme';
 
 export default function Profile() {
   const [t, s] = useThemed(styles);
   const { user, setUser, signOut } = useAuth();
   const stats = useAsync(async () => parseProfile(await getProfile()), []);
   const st = stats.data;
+
+  // Settings: the server decides the keys. Booleans become switches, the rest is not editable here.
+  const settings = useAsync(getSettings, []);
+  const [flags, setFlags] = useState<Record<string, boolean>>({});
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  // devAccess only bypasses route locks for testing: not something a student should flip.
+  const flagList = Object.entries(settings.data ?? {}).filter(([k, v]) => typeof v === 'boolean' && k !== 'devAccess') as [string, boolean][];
+  const hasTheme = typeof settings.data?.theme === 'string';
+  const toggleDark = async (dark: boolean) => {
+    toggleTheme(!dark);
+    setSettingsError(null);
+    try {
+      await updateSettings({ theme: dark ? 'dark' : 'light' });
+    } catch (e) {
+      setSettingsError(friendlyError(e));
+    }
+  };
+  const toggleFlag = async (key: string, value: boolean) => {
+    setFlags(f => ({ ...f, [key]: value }));
+    setSettingsError(null);
+    try {
+      await updateSettings({ [key]: value });
+    } catch (e) {
+      setFlags(f => ({ ...f, [key]: !value }));
+      setSettingsError(friendlyError(e));
+    }
+  };
 
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
@@ -250,6 +278,29 @@ export default function Profile() {
                   </View>
                 ))}
               </View>
+            </>
+          )}
+
+          {(flagList.length > 0 || hasTheme) && (
+            <>
+              <Text style={s.section}>Settings</Text>
+              <Glass style={s.card}>
+                {hasTheme ? (
+                  <View style={s.infoRow}>
+                    <Text style={[s.v, { textAlign: 'left', flex: 1 }]}>Dark theme</Text>
+                    <Switch value={t.isDark} onValueChange={toggleDark} />
+                  </View>
+                ) : null}
+                {flagList.map(([key, val]) => (
+                  <View key={key} style={s.infoRow}>
+                    <Text style={[s.v, { textAlign: 'left', flex: 1 }]}>
+                      {key.replace(/([A-Z])/g, ' $1').replace(/[_-]/g, ' ').replace(/^./, c => c.toUpperCase())}
+                    </Text>
+                    <Switch value={flags[key] ?? val} onValueChange={v => toggleFlag(key, v)} />
+                  </View>
+                ))}
+                {settingsError ? <Text style={{ color: t.rose }}>{settingsError}</Text> : null}
+              </Glass>
             </>
           )}
 

@@ -1,115 +1,138 @@
 import Ionicons from '@react-native-vector-icons/ionicons/static';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { getLoads, type ApiLoad } from '../api';
+import { useFocusEffect } from '@react-navigation/native';
+import { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { friendlyError, listMyLoads, type MyLoad } from '../api';
 import { Glass } from '../components/glass';
 import { TabScreen } from '../components/TabScreen';
 import { Empty, PressScale } from '../components/ui';
-import { equipmentLabel, pickupLabel, placeLabel, rateLabel } from '../lib/loadFormat';
+import { useAsync } from '../hooks/useAsync';
+import { money } from '../lib/format';
+import { equipmentLabel, pickupLabel, placeLabel } from '../lib/loadFormat';
 import { router } from '../lib/router';
 import { useThemed, type Palette } from '../theme';
 
-const PAGE_SIZE = 20;
+type Filter = 'all' | 'negotiating' | 'booked';
+type Row = MyLoad;
 
 export default function Loads() {
   const [t, s] = useThemed(styles);
-  const [items, setItems] = useState<ApiLoad[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
+  const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
-  const [phase, setPhase] = useState<'loading' | 'refreshing' | 'more' | 'idle'>('loading');
-  const [error, setError] = useState<string | null>(null);
-  const seq = useRef(0); // ignore responses of older requests
+  const rows = useAsync(listMyLoads, []);
+  const reload = rows.reload;
+  useFocusEffect(useCallback(() => { reload(); }, [reload]));
 
-  const fetchPage = useCallback(async (p: number, text: string, mode: 'loading' | 'refreshing' | 'more') => {
-    const id = ++seq.current;
-    setPhase(mode);
-    setError(null);
-    try {
-      const r = await getLoads({ page: p, limit: PAGE_SIZE, text: text.trim() || undefined });
-      if (id !== seq.current) return;
-      setItems((prev) => (p === 1 ? r.items : [...prev, ...r.items]));
-      setTotal(r.total);
-      setPage(p);
-    } catch (e) {
-      if (id !== seq.current) return;
-      setError((e as Error).message);
-    } finally {
-      if (id === seq.current) setPhase('idle');
-    }
-  }, []);
+  const all = useMemo(() => rows.data ?? [], [rows.data]);
+  const booked = all.filter((r) => r.booked).length;
+  const negotiating = all.length - booked;
 
-  // first load + search (debounced)
-  useEffect(() => {
-    const h = setTimeout(() => fetchPage(1, query, 'loading'), query ? 400 : 0);
-    return () => clearTimeout(h);
-  }, [query, fetchPage]);
+  const data = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return all.filter((r) => {
+      if (filter === 'booked' && !r.booked) return false;
+      if (filter === 'negotiating' && r.booked) return false;
+      if (!q) return true;
+      const text = `${r.load?.referenceId ?? ''} ${r.load?.company?.name ?? ''} ${r.session.subject} ${r.load ? `${placeLabel(r.load.trip.origin)} ${placeLabel(r.load.trip.destination)}` : ''}`;
+      return text.toLowerCase().includes(q);
+    });
+  }, [all, filter, query]);
 
-  const hasMore = items.length < total;
-  const loadMore = () => { if (phase === 'idle' && hasMore && !error) fetchPage(page + 1, query, 'more'); };
+  const tabs: { key: Filter; label: string }[] = [
+    { key: 'all', label: `All · ${all.length}` },
+    { key: 'negotiating', label: `In negotiation · ${negotiating}` },
+    { key: 'booked', label: `Booked · ${booked}` },
+  ];
 
-  const render = ({ item: l }: { item: ApiLoad }) => (
-    <PressScale onPress={() => router.push(`/load/${l.id}`)} style={{ marginHorizontal: 14, marginBottom: 10 }} scale={0.98}>
-      <Glass style={s.card}>
-        <View style={s.top}>
-          <Text style={s.id}>{l.referenceId}</Text>
-          <Text style={s.company} numberOfLines={1}>{l.company?.name ?? ''}</Text>
-        </View>
-        <View style={s.route}>
-          <Text style={s.city}>{placeLabel(l.trip.origin)}</Text>
-          <Ionicons name="arrow-forward" size={14} color={t.muted} />
-          <Text style={s.city}>{placeLabel(l.trip.destination)}</Text>
-        </View>
-        <Text style={s.meta}>Pickup {pickupLabel(l.trip.origin)}</Text>
-        <View style={s.bottom}>
-          <Text style={s.meta}>{l.trip.tripMiles} mi · {equipmentLabel(l)}</Text>
-          <Text style={[s.rate, l.rate.total == null && { color: t.amber, fontSize: 14 }]}>{rateLabel(l)}</Text>
-        </View>
-      </Glass>
-    </PressScale>
+  const header = (
+    <View style={s.seg}>
+      {tabs.map((x) => (
+        <Pressable key={x.key} onPress={() => setFilter(x.key)} style={[s.segBtn, filter === x.key && s.segOn]}>
+          <Text style={[s.segText, filter === x.key && s.segTextOn]} numberOfLines={1}>{x.label}</Text>
+        </Pressable>
+      ))}
+    </View>
   );
 
-  const empty =
-    phase === 'loading' ? (
-      <ActivityIndicator color={t.accent} style={{ marginTop: 80 }} />
-    ) : error ? (
-      <View style={{ alignItems: 'center' }}>
-        <Empty icon="cloud-offline-outline" text={error} />
-        <PressScale onPress={() => fetchPage(1, query, 'loading')} style={s.retry}>
-          <Text style={s.retryText}>Try again</Text>
-        </PressScale>
-      </View>
-    ) : (
-      <Empty icon="cube-outline" text={query ? 'No loads match your search' : 'No loads available'} />
+  const render = ({ item: r }: { item: Row }) => {
+    const l = r.load;
+    const color = r.booked ? t.green : t.amber;
+    return (
+      <PressScale
+        onPress={() => router.push(r.booked ? `/deal/${encodeURIComponent(r.session.id)}` : `/mail/${encodeURIComponent(r.session.id)}`)}
+        style={{ marginHorizontal: 14, marginBottom: 10 }}
+        scale={0.98}
+      >
+        <Glass style={s.card}>
+          <View style={s.top}>
+            <Text style={s.id}>{l?.referenceId ?? r.session.loadId}</Text>
+            <View style={[s.tag, { borderColor: color }]}>
+              <Text style={[s.tagText, { color }]}>{r.booked ? 'Booked' : 'In negotiation'}</Text>
+            </View>
+          </View>
+          <View style={s.route}>
+            <Text style={s.city}>{l ? placeLabel(l.trip.origin) : '…'}</Text>
+            <Ionicons name="arrow-forward" size={14} color={t.muted} />
+            <Text style={s.city}>{l ? placeLabel(l.trip.destination) : '…'}</Text>
+          </View>
+          {l ? <Text style={s.meta}>Pickup {pickupLabel(l.trip.origin)} · {l.trip.tripMiles} mi · {equipmentLabel(l)}</Text> : null}
+          <View style={s.bottom}>
+            <Text style={s.meta} numberOfLines={1}>{l?.company?.name ?? r.session.subject}</Text>
+            <Text style={s.rate}>
+              {r.session.agreedPrice ? money(r.session.agreedPrice) : r.session.listedRate ? `${money(r.session.listedRate)} listed` : ''}
+            </Text>
+          </View>
+        </Glass>
+      </PressScale>
     );
+  };
+
+  const empty = rows.loading && !rows.data ? (
+    <ActivityIndicator color={t.accent} style={{ marginTop: 80 }} />
+  ) : rows.error ? (
+    <View style={{ alignItems: 'center' }}>
+      <Empty icon="cloud-offline-outline" text={friendlyError(rows.error)} />
+      <PressScale onPress={reload} style={s.retry}><Text style={s.retryText}>Try again</Text></PressScale>
+    </View>
+  ) : (
+    <Empty
+      icon="cube-outline"
+      text={query ? 'No loads match your search' : filter === 'booked' ? 'No booked loads yet' : filter === 'negotiating' ? 'No loads in negotiation' : 'No loads yet. Pick a load on the web and start negotiating.'}
+    />
+  );
 
   return (
     <TabScreen
       title="Loads"
-      subtitle={total ? `${total} loads on the board` : 'Load board'}
-      data={items}
-      keyExtractor={(l) => l.id}
+      subtitle="Booked and in negotiation"
+      data={data}
+      keyExtractor={(r: Row) => r.session.id}
       renderItem={render}
       empty={empty}
-      search={{ placeholder: 'Search loads', value: query, onChange: setQuery }}
-      refreshing={phase === 'refreshing'}
-      onRefresh={() => fetchPage(1, query, 'refreshing')}
-      onEndReached={loadMore}
-      loadingMore={phase === 'more'}
+      headerExtra={header}
+      search={{ placeholder: 'Search your loads', value: query, onChange: setQuery }}
+      refreshing={rows.loading && !!rows.data}
+      onRefresh={reload}
     />
   );
 }
 
 const styles = (t: Palette) =>
   StyleSheet.create({
+    seg: { flexDirection: 'row', gap: 8, marginHorizontal: 14, marginTop: 10, marginBottom: 6 },
+    segBtn: { flex: 1, paddingVertical: 10, paddingHorizontal: 6, borderRadius: 999, borderWidth: 1, borderColor: t.chipBorder, backgroundColor: t.chipBg, alignItems: 'center' },
+    segOn: { backgroundColor: t.accent, borderColor: t.accent },
+    segText: { color: t.accent, fontWeight: '800', fontSize: 12 },
+    segTextOn: { color: t.onAccent },
     card: { padding: 16, gap: 8 },
     top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
     id: { color: t.accent, fontWeight: '900', fontSize: 15 },
-    company: { color: t.dim, fontSize: 12, fontWeight: '700', flexShrink: 1 },
+    tag: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+    tagText: { fontSize: 11, fontWeight: '800' },
     route: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
     city: { color: t.ink, fontSize: 16, fontWeight: '700' },
-    bottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    meta: { color: t.muted, fontSize: 12 },
+    bottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+    meta: { color: t.muted, fontSize: 12, flexShrink: 1 },
     rate: { color: t.green, fontWeight: '900', fontSize: 17 },
     retry: { marginTop: 14, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 999, borderWidth: 1, borderColor: t.chipBorder, backgroundColor: t.chipBg },
     retryText: { color: t.accent, fontWeight: '800' },

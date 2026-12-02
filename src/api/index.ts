@@ -4,11 +4,18 @@ export { ApiError, setSessionExpiredHandler } from './client';
 export { getMe, login, logout, restoreSession } from './auth';
 export { getLoad, getLoadBroker, getLoadCached, getLoads } from './loads';
 export {
-  confirmBrokerDeal, getBrokerSession, lastActivity, listBrokerSessions, mailMessages, sendBrokerEmailForLoad, sendBrokerMessage,
+  confirmBrokerDeal, getBrokerSession, lastActivity, listBrokerSessions, listConfirmedDeals, mailMessages, sendBrokerEmailForLoad, sendBrokerMessage,
 } from './broker';
 export { getCompanyBroker } from './companies';
 export { getDrivers, getDriverMap, resetDriverCache } from './drivers';
-export { bindCallLoad, endCall, getCall, isMyTurn, listCalls, sendCallTurn, sendDriverMessage, startCall } from './calls';
-export { getJourney, parseJourney, startJourneyDay } from './journey';
+export { bindCallLoad, endCall, getCall, isMyTurn, listCalls, sendCallTurn, startCall } from './calls';
 export { changePassword, getProfile, parseProfile, updateMe } from './profile';
 export type * from './types';
+export * from './topics';
+export * from './driverChat';
+export * from './errors';
+export * from './fleet';
+export * from './myLoads';
+export * from './tracking';
+export * from './searches';
+export * from './settings';

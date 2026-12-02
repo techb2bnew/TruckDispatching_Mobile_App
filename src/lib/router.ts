@@ -11,6 +11,8 @@ export type RootStackParamList = {
   MailThread: { id: string };
   ChatThread: { loadId: string; driverId: string; truckId?: string };
   LoadDetail: { id: string };
+  DealAssign: { id: string };
+  TrackingDetail: { slug: string };
 };
 
 export const navigationRef = createNavigationContainerRef<RootStackParamList>();
@@ -27,13 +29,15 @@ function resolve(href: string): Target {
   });
   const seg = path.split('/').filter(Boolean);
   switch (seg[0]) {
-    case 'journey': case 'mails': case 'chats': case 'calls': case 'loads':
+    case 'mails': case 'roster': case 'chats': case 'calls': case 'loads':
       return { name: 'Tabs', params: { screen: seg[0] } };
     case 'dialer': return { name: 'Dialer' };
     case 'profile': return { name: 'Profile' };
     case 'call': return { name: 'ActiveCall', params };
     case 'mail': return seg[1] === 'compose' ? { name: 'Compose', params } : { name: 'MailThread', params: { id: seg[1] } };
     case 'chat': return seg[1] === 'new' ? { name: 'NewChat' } : { name: 'ChatThread', params };
+    case 'deal': return { name: 'DealAssign', params: { id: seg[1] } };
+    case 'track': return { name: 'TrackingDetail', params: { slug: seg[1] } };
     case 'load': return { name: 'LoadDetail', params: { id: seg[1] } };
     default: return { name: 'Tabs' };
   }

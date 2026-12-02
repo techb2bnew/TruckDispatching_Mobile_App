@@ -1,7 +1,7 @@
 import Ionicons from '@react-native-vector-icons/ionicons/static';
 import * as Haptics from '../lib/haptics';
 import { LinearGradient } from './Gradient';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { ZoomIn, ZoomOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,9 +10,11 @@ import { Glass } from './glass';
 import { GlassBtn } from './ui';
 
 /** iOS-Messages style floating composer: [+]  [ text … mic/send ] */
-export function Composer({ placeholder, onSend, multiline }: { placeholder: string; onSend: (t: string) => void; multiline?: boolean }) {
+export function Composer({ placeholder, onSend, multiline, prefill }: { placeholder: string; onSend: (t: string) => void; multiline?: boolean; prefill?: { text: string; n: number } }) {
   const [t, s] = useThemed(styles);
   const [text, setText] = useState('');
+  // `n` changes on every suggestion tap, so the same text can be put in again
+  useEffect(() => { if (prefill) setText(prefill.text); }, [prefill]);
   const { bottom } = useSafeAreaInsets();
   const can = text.trim().length > 0;
   const send = () => {

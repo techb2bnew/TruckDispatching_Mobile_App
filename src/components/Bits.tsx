@@ -2,7 +2,7 @@ import type { IconName } from '../lib/icons';
 import Ionicons from '@react-native-vector-icons/ionicons/static';
 import { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, FadeInDown, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { clock, dayLabel } from '../lib/format';
 import { radius, useTheme, useThemed, type Palette } from '../theme';
 import { Glass } from './glass';
@@ -12,7 +12,7 @@ function Dot({ i, color }: { i: number; color: string }) {
   useEffect(() => {
     v.value = withDelay(i * 160, withRepeat(withSequence(withTiming(1, { duration: 320 }), withTiming(0, { duration: 320 })), -1));
   }, [i, v]);
-  const a = useAnimatedStyle(() => ({ opacity: 0.35 + v.value * 0.65, transform: [{ translateY: -v.value * 4 }] }));
+  const a = useAnimatedStyle(() => ({ opacity: 0.35 + v.value * 0.65 }));
   return <Animated.View style={[{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }, a]} />;
 }
 
@@ -20,11 +20,13 @@ function Dot({ i, color }: { i: number; color: string }) {
 export function TypingBubble() {
   const t = useTheme();
   return (
-    <Glass radius={20} style={{ alignSelf: 'flex-start', paddingHorizontal: 16, paddingVertical: 14 }}>
-      <View style={{ flexDirection: 'row', gap: 5 }}>
-        {[0, 1, 2].map((i) => <Dot key={i} i={i} color={t.dim} />)}
-      </View>
-    </Glass>
+    <Animated.View entering={FadeInDown.duration(200).easing(Easing.out(Easing.quad))} style={{ alignSelf: 'flex-start' }}>
+      <Glass radius={20} style={{ paddingHorizontal: 16, paddingVertical: 14 }}>
+        <View style={{ flexDirection: 'row', gap: 5 }}>
+          {[0, 1, 2].map((i) => <Dot key={i} i={i} color={t.dim} />)}
+        </View>
+      </Glass>
+    </Animated.View>
   );
 }
 

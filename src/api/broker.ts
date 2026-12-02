@@ -1,8 +1,11 @@
 import { request } from './client';
 import type { BrokerSession, MailMessage } from './types';
 
-export const listBrokerSessions = () =>
-  request<{ items: BrokerSession[]; total: number }>('GET', '/api/broker/sessions');
+export const listBrokerSessions = (query: { confirmed?: boolean } = {}) =>
+  request<{ items: BrokerSession[]; total: number }>('GET', '/api/broker/sessions', { query: { ...query } });
+
+/** Confirmed deals: the starting point for truck and driver selection. */
+export const listConfirmedDeals = () => listBrokerSessions({ confirmed: true });
 
 export const getBrokerSession = (id: string) => request<BrokerSession>('GET', `/api/broker/sessions/${encodeURIComponent(id)}`);
 
@@ -37,19 +40,21 @@ function fromStudent(m: Record<string, unknown>): boolean {
   return m.isStudent === true || m.fromStudent === true || m.isMine === true;
 }
 
-export function mailMessages(s: BrokerSession): MailMessage[] {
-  const base = toTs(s.createdAt) ?? 0;
-  return (s.messages ?? [])
+export function normalizeMessages(list: Record<string, unknown>[], base: number): MailMessage[] {
+  return list
     .map((m, i): MailMessage => ({
       id: str(m.id) ?? `m${i}`,
       from: fromStudent(m) ? 'student' : 'broker',
       body: str(m.body) ?? str(m.text) ?? str(m.content) ?? str(m.message) ?? '',
       subject: str(m.subject),
+      channel: str(m.channel),
       ts: toTs(m.createdAt) ?? toTs(m.sentAt) ?? toTs(m.timestamp) ?? toTs(m.ts) ?? toTs(m.date) ?? base + i,
     }))
     .filter((m) => m.body.length > 0)
     .sort((a, b) => a.ts - b.ts);
 }
+
+export const mailMessages = (s: BrokerSession): MailMessage[] => normalizeMessages(s.messages ?? [], toTs(s.createdAt) ?? 0);
 
 /** Time of the newest message, else when the session last changed (for sorting the inbox). */
 export function lastActivity(s: BrokerSession): number {

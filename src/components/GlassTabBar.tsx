@@ -9,8 +9,8 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-na
 import { useThemed, type Palette } from '../theme';
 
 const ICONS: Record<string, [IconName, IconName, string]> = {
-  journey: ['map', 'map-outline', 'Journey'],
   mails: ['mail', 'mail-outline', 'Mails'],
+  roster: ['people', 'people-outline', 'Roster'],
   chats: ['chatbubbles', 'chatbubbles-outline', 'Chat'],
   calls: ['call', 'call-outline', 'Calls'],
   loads: ['cube', 'cube-outline', 'Loads'],

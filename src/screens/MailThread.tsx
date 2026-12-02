@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
 import {
-  confirmBrokerDeal, getBrokerSession, getCompanyBroker, getLoad, mailMessages, sendBrokerMessage,
+  confirmBrokerDeal, friendlyError, getBrokerSession, getCompanyBroker, getLoad, mailMessages, missingLabels, parseTopics, sendBrokerMessage,
   type BrokerSession, type LoadBroker, type MailMessage,
 } from '../api';
 import { DayPill, SystemPill, Ticks, TypingBubble } from '../components/Bits';
@@ -10,6 +10,7 @@ import { Composer } from '../components/Composer';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Glass, Screen } from '../components/glass';
 import { ThreadHeader } from '../components/ThreadHeader';
+import { TopicChecklist } from '../components/TopicChecklist';
 import { Avatar, Empty, LoadChip, PressScale } from '../components/ui';
 import { clock, hueOf, money, sameDay } from '../lib/format';
 import { router, useLocalSearchParams } from '../lib/router';
@@ -29,6 +30,7 @@ function ApiMailThread({ id }: { id: string }) {
   const [sending, setSending] = useState<MailMessage[]>([]); // optimistic, until the server answers
   const [confirming, setConfirming] = useState(false);
   const [askDeal, setAskDeal] = useState(false);
+  const [prefill, setPrefill] = useState<{ text: string; n: number } | undefined>();
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
   const ref = useRef<ScrollViewInstance>(null);
   const mountedAt = useRef(Date.now());
@@ -38,7 +40,7 @@ function ApiMailThread({ id }: { id: string }) {
       setSession(await getBrokerSession(id));
       setError(null);
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     }
   }, [id]);
 
@@ -50,14 +52,16 @@ function ApiMailThread({ id }: { id: string }) {
   useEffect(() => { if (companyId) getCompanyBroker(companyId).then(setBroker).catch(() => {}); }, [companyId]);
   useEffect(() => { if (loadId) getLoad(loadId).then((l) => setLoadRef(l.referenceId)).catch(() => {}); }, [loadId]);
 
-  // broker reply is queued on the server: poll until it lands
+  // Keep the thread fresh while this screen is open: faster while a reply is queued, else every 12 s.
   const waiting = !!session?.pendingReply;
   const secondsLeft = session?.pendingReply?.secondsLeft;
   useEffect(() => {
-    if (!waiting) return;
-    const h = setTimeout(fetchSession, Math.min(Math.max((secondsLeft ?? 3) * 1000 + 800, 2500), 15_000));
+    const delay = waiting ? Math.min(Math.max((secondsLeft ?? 3) * 1000 + 800, 2500), 12_000) : 12_000;
+    const h = setTimeout(fetchSession, delay);
     return () => clearTimeout(h);
-  }, [waiting, secondsLeft, session?.version, fetchSession]);
+  }, [waiting, secondsLeft, session?.version, session?.updatedAt, fetchSession]);
+
+  const topics = useMemo(() => parseTopics(session?.topics), [session?.topics]);
 
   const msgs = useMemo(() => (session ? mailMessages(session) : []), [session]);
   const all = useMemo(() => [...msgs, ...sending], [msgs, sending]);
@@ -72,7 +76,7 @@ function ApiMailThread({ id }: { id: string }) {
     try {
       setSession(await sendBrokerMessage(session.id, tmp.body));
     } catch (e) {
-      setNotice({ title: 'Could not send', message: (e as Error).message });
+      setNotice({ title: 'Could not send', message: friendlyError(e) });
     } finally {
       setSending((p) => p.filter((m) => m.id !== tmp.id));
     }
@@ -86,7 +90,12 @@ function ApiMailThread({ id }: { id: string }) {
     try {
       setSession(await confirmBrokerDeal(session.id));
     } catch (e) {
-      setNotice({ title: 'Could not confirm', message: (e as Error).message });
+      const missing = missingLabels(e);
+      setNotice({
+        title: 'Not ready to confirm',
+        message: missing.length ? `Still missing: ${missing.join(', ')}.` : friendlyError(e),
+      });
+      fetchSession();
     }
     setConfirming(false);
   };
@@ -122,6 +131,8 @@ function ApiMailThread({ id }: { id: string }) {
             <LoadChip id={session.loadId} label={loadRef ?? 'View load'} />
           </View>
 
+          <TopicChecklist title="Broker information" topics={topics} onSuggest={(text) => setPrefill({ text, n: Date.now() })} />
+
           {all.length === 0 && !waiting && <SystemPill icon="mail" text="No messages yet" ts={Date.now()} />}
 
           {all.map((m, i) => {
@@ -130,7 +141,7 @@ function ApiMailThread({ id }: { id: string }) {
             return (
               <View key={m.id} style={s.gap8}>
                 {showDay && <DayPill ts={m.ts} />}
-                <Animated.View entering={fresh ? FadeInDown.duration(260).springify().damping(16) : undefined}>
+                <Animated.View entering={fresh ? FadeInDown.duration(200).easing(Easing.out(Easing.quad)) : undefined}>
                   <Glass strong={m.from === 'student'} style={[s.mail, m.from === 'student' && { borderColor: t.chipBorder }]}>
                     <View style={s.head}>
                       {m.from === 'broker' ? (
@@ -138,7 +149,7 @@ function ApiMailThread({ id }: { id: string }) {
                       ) : (
                         <View style={s.you}><Text style={s.youText}>ME</Text></View>
                       )}
-                      <Text style={s.from}>{m.from === 'broker' ? name : 'You'}</Text>
+                      <Text style={s.from}>{m.from === 'broker' ? name : 'You'}{m.channel?.toUpperCase() === 'CALL' ? '  ·  on call' : ''}</Text>
                       <Text style={s.time}>{clock(m.ts)}</Text>
                     </View>
                     <Text style={s.body}>{m.body}</Text>
@@ -155,15 +166,23 @@ function ApiMailThread({ id }: { id: string }) {
 
           {session.agreementConfirmed ? (
             <SystemPill icon="checkmark-circle" text={`Deal confirmed${session.agreedPrice ? ` · ${money(session.agreedPrice)}` : ''}`} ts={Date.now()} />
-          ) : session.canConfirm ? (
-            <PressScale onPress={confirming ? undefined : confirmDeal}>
-              <Glass strong style={s.deal}>
-                {confirming ? <ActivityIndicator color={t.green} /> : <Text style={s.dealText}>Confirm deal{session.agreedPrice ? ` · ${money(session.agreedPrice)}` : ''}</Text>}
+          ) : (
+            <PressScale onPress={confirming || !session.canConfirm ? undefined : confirmDeal}>
+              <Glass strong style={[s.deal, !session.canConfirm && s.dealOff]}>
+                {confirming ? (
+                  <ActivityIndicator color={t.green} />
+                ) : (
+                  <Text style={[s.dealText, !session.canConfirm && { color: t.muted }]}>
+                    {session.canConfirm
+                      ? `Confirm deal${session.agreedPrice ? ` · ${money(session.agreedPrice)}` : ''}`
+                      : 'Confirm deal (cover all points and agree a rate first)'}
+                  </Text>
+                )}
               </Glass>
             </PressScale>
-          ) : null}
+          )}
         </ScrollView>
-        <Composer placeholder="Reply by email" multiline onSend={send} />
+        <Composer placeholder="Reply by email" multiline onSend={send} prefill={prefill} />
       </KeyboardAvoidingView>
       <ConfirmDialog
         visible={askDeal}
@@ -206,7 +225,8 @@ const styles = (t: Palette) =>
     you: { width: 32, height: 32, borderRadius: 16, backgroundColor: t.blue, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)' },
     youText: { color: '#fff', fontSize: 10, fontWeight: '900' },
     deal: { paddingVertical: 14, alignItems: 'center', borderColor: t.green },
-    dealText: { color: t.green, fontWeight: '900', fontSize: 15 },
+    dealOff: { borderColor: t.chipBorder, opacity: 0.7 },
+    dealText: { color: t.green, fontWeight: '900', fontSize: 15, textAlign: 'center' },
     retry: { marginTop: 14, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 999, borderWidth: 1, borderColor: t.chipBorder, backgroundColor: t.chipBg },
     retryText: { color: t.accent, fontWeight: '800' },
   });

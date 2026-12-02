@@ -12,7 +12,9 @@ import ChatThread from '../screens/ChatThread';
 import Chats from '../screens/Chats';
 import Compose from '../screens/Compose';
 import Dialer from '../screens/Dialer';
-import Journey from '../screens/Journey';
+import DealAssign from '../screens/DealAssign';
+import Roster from '../screens/Roster';
+import TrackingDetail from '../screens/TrackingDetail';
 import LoadDetail from '../screens/LoadDetail';
 import Loads from '../screens/Loads';
 import Login from '../screens/Login';
@@ -27,19 +29,15 @@ const Tab = createBottomTabNavigator();
 function Tabs() {
   return (
     <Tab.Navigator
-      initialRouteName="journey"
+      initialRouteName="mails"
       tabBar={props => <GlassTabBar {...props} />}
       screenOptions={{
         headerShown: false,
         sceneStyle: { backgroundColor: 'transparent' },
       }}
     >
-      <Tab.Screen
-        name="journey"
-        component={Journey}
-        options={{ title: 'Journey' }}
-      />
       <Tab.Screen name="mails" component={Mails} options={{ title: 'Mails' }} />
+      <Tab.Screen name="roster" component={Roster} options={{ title: 'Roster' }} />
       <Tab.Screen name="chats" component={Chats} options={{ title: 'Chat' }} />
       <Tab.Screen name="calls" component={Calls} options={{ title: 'Calls' }} />
       <Tab.Screen name="loads" component={Loads} options={{ title: 'Loads' }} />
@@ -114,6 +112,8 @@ export function RootNavigator() {
             <Stack.Screen name="MailThread" component={MailThread} />
             <Stack.Screen name="ChatThread" component={ChatThread} />
             <Stack.Screen name="LoadDetail" component={LoadDetail} />
+            <Stack.Screen name="DealAssign" component={DealAssign} />
+            <Stack.Screen name="TrackingDetail" component={TrackingDetail} />
           </>
         )}
       </Stack.Navigator>

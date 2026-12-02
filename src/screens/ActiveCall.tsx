@@ -1,12 +1,11 @@
 import Ionicons from '@react-native-vector-icons/ionicons/static';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ApiError, endCall, getCall, getDriverMap, getLoadCached, isMyTurn, listCalls, sendCallTurn, startCall,
-  type ApiLoad, type CallDetail, type CallTurnResult, type CallType, type Driver,
-} from '../api';
+  type ApiLoad, type CallDetail, type CallTurnResult, type CallType, type Driver, friendlyError } from '../api';
 import { PulseRings, SystemPill, TypingBubble } from '../components/Bits';
 import { LinearGradient } from '../components/Gradient';
 import { Glass, Screen } from '../components/glass';
@@ -41,6 +40,8 @@ function Body() {
   const [error, setError] = useState<{ message: string; canResume: boolean } | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [speaker, setSpeaker] = useState(false);
   const [draft, setDraft] = useState('');
   const [result, setResult] = useState<Partial<CallTurnResult>>({});
   const [now, setNow] = useState(Date.now());
@@ -66,7 +67,7 @@ function Body() {
       } catch (e) {
         const err = e as ApiError;
         const text = `${err.message} ${JSON.stringify(err.details ?? '')}`;
-        setError({ message: err.message, canResume: err.status === 409 && /active/i.test(text) });
+        setError({ message: friendlyError(err), canResume: err.status === 409 && /active/i.test(text) });
         setPhase('error');
       }
     })();
@@ -98,7 +99,7 @@ function Body() {
   // ---- actions ----
   const say = async () => {
     const text = draft.trim();
-    if (!text || busy || phase !== 'active' || !call) return;
+    if (!text || busy || muted || phase !== 'active' || !call) return;
     setDraft('');
     setTurns((x) => [...x, { id: `me${Date.now()}`, mine: true, text }]);
     setBusy(true);
@@ -114,7 +115,7 @@ function Body() {
       const err = e as ApiError;
       setTurns((x) => x.filter((m) => !(m.mine && m.text === text)));
       if (err.status === 409) setPhase('ended');
-      else { setDraft(text); Alert.alert('Could not send', err.message); }
+      else { setDraft(text); Alert.alert('Could not send', friendlyError(err)); }
     } finally {
       setBusy(false);
     }
@@ -130,7 +131,7 @@ function Body() {
     try {
       const { items } = await listCalls({ status: 'ACTIVE', limit: 1 });
       if (items[0]) router.replace(callHref({ callId: items[0].id }));
-    } catch (e) { Alert.alert('Could not find the active call', (e as Error).message); }
+    } catch (e) { Alert.alert('Could not find the active call', friendlyError(e)); }
   };
 
   const status = useMemo(() => {
@@ -172,7 +173,7 @@ function Body() {
             </Text>
           )}
           {turns.map((m) => (
-            <Animated.View key={m.id} entering={FadeInDown.duration(220)} style={m.mine ? s.meWrap : s.themWrap}>
+            <Animated.View key={m.id} entering={FadeInDown.duration(200).easing(Easing.out(Easing.quad))} style={m.mine ? s.meWrap : s.themWrap}>
               {m.mine ? (
                 <LinearGradient colors={t.meGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[s.bubble, s.me]}>
                   <Text style={[s.text, { color: t.onMe }]}>{m.text}</Text>
@@ -211,6 +212,19 @@ function Body() {
         </View>
       )}
 
+      {phase === 'active' && (
+        <View style={s.ctrls}>
+          <PressScale onPress={() => setMuted((m) => !m)} style={s.ctrl}>
+            <Glass radius={999} strong={muted} style={s.ctrlBtn}><Ionicons name={muted ? 'mic-off' : 'mic-outline'} size={22} color={muted ? t.rose : t.ink} /></Glass>
+            <Text style={s.ctrlText}>{muted ? 'Muted' : 'Mute'}</Text>
+          </PressScale>
+          <PressScale onPress={() => setSpeaker((v) => !v)} style={s.ctrl}>
+            <Glass radius={999} strong={speaker} style={s.ctrlBtn}><Ionicons name={speaker ? 'volume-high' : 'volume-medium-outline'} size={22} color={speaker ? t.accent : t.ink} /></Glass>
+            <Text style={s.ctrlText}>Speaker</Text>
+          </PressScale>
+        </View>
+      )}
+
       <PressScale onPress={hangUp} style={[s.endWrap, { marginBottom: bottom + 36 }]}>
         {phase === 'active' || phase === 'connecting' ? (
           <LinearGradient colors={['#fda4af', '#f43f5e']} style={s.end}>
@@ -230,6 +244,10 @@ const styles = (t: Palette) =>
     head: { alignItems: 'center', gap: 6, paddingHorizontal: 16 },
     name: { color: t.ink, fontSize: 24, fontWeight: '800', marginTop: 6 },
     status: { color: t.dim, fontSize: 16, fontVariant: ['tabular-nums'] },
+    ctrls: { flexDirection: 'row', justifyContent: 'center', gap: 36, marginBottom: 14 },
+    ctrl: { alignItems: 'center', gap: 6 },
+    ctrlBtn: { width: 54, height: 54, alignItems: 'center', justifyContent: 'center' },
+    ctrlText: { color: t.dim, fontSize: 12, fontWeight: '700' },
     ctx: { color: t.muted, fontSize: 12 },
     fill: { flex: 1, alignSelf: 'stretch' },
     scroll: { padding: 14, gap: 8 },

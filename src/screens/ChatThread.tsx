@@ -1,16 +1,17 @@
 import Ionicons from '@react-native-vector-icons/ionicons/static';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
-import { getCall, getDriverMap, getLoadCached, listCalls, type ApiLoad, type Driver } from '../api';
-import { ensureThread, seedThread, sendChat, threadKey, useChatThread } from '../chat/chatStore';
+import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
+import { friendlyError, getDriverMap, getLoadCached, type ApiLoad, type Driver } from '../api';
+import { ensureThread, refreshThread, sendChat, threadKey, useChatThread } from '../chat/chatStore';
 import { DayPill, SystemPill, Ticks, TypingBubble } from '../components/Bits';
 import { Composer } from '../components/Composer';
 import { LinearGradient } from '../components/Gradient';
 import { Doodles, Glass, Screen } from '../components/glass';
-import { Scorecard } from '../components/Scorecard';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { TopicChecklist } from '../components/TopicChecklist';
 import { ThreadHeader } from '../components/ThreadHeader';
-import { LoadChip } from '../components/ui';
+import { LoadChip, PressScale } from '../components/ui';
 import { clock, hueOf, sameDay } from '../lib/format';
 import { equipmentLabel, placeLabel, rateLabel } from '../lib/loadFormat';
 import { router, useLocalSearchParams } from '../lib/router';
@@ -25,25 +26,21 @@ export default function ChatThread() {
   const [load, setLoad] = useState<ApiLoad | undefined>();
   const ref = useRef<ScrollViewInstance>(null);
   const mountedAt = useRef(Date.now());
+  const [prefill, setPrefill] = useState<{ text: string; n: number } | undefined>();
+  const [dialog, setDialog] = useState<{ title: string; message: string; error?: boolean } | null>(null);
+  const [assigned, setAssigned] = useState(false);
 
   useEffect(() => { ensureThread(loadId, driverId, truckId); }, [loadId, driverId, truckId]);
   useEffect(() => { getDriverMap().then((m) => setDriver(m.get(driverId))).catch(() => {}); }, [driverId]);
   useEffect(() => { getLoadCached(loadId).then(setLoad).catch(() => {}); }, [loadId]);
 
-  // after an app restart the thread is empty: rebuild it from the server's call turns, if there are any
+  // History, checklist and canAssign come from the server; refresh now and every 15 s while the screen is open.
   useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const { items } = await listCalls({ type: 'DRIVER', loadId });
-        const c = items.find((x) => x.driverId === driverId && (x.truckId ?? '') === (truckId ?? ''));
-        if (!c) return;
-        const detail = await getCall(c.id);
-        if (alive && detail.turns) seedThread(key, detail.turns);
-      } catch { /* history is a bonus, the chat still works without it */ }
-    })();
-    return () => { alive = false; };
-  }, [key, loadId, driverId, truckId]);
+    const load = () => { refreshThread(key).catch(() => {}); };
+    load();
+    const h = setInterval(load, 15_000);
+    return () => clearInterval(h);
+  }, [key]);
 
   const msgs = useMemo(() => thread?.messages ?? [], [thread?.messages]);
   const typing = !!thread?.typing;
@@ -54,7 +51,7 @@ export default function ChatThread() {
 
   const name = driver?.name ?? 'Driver';
   const contact = { name, title: truckId ? `Truck ${truckId}` : '', hue: driver?.hue ?? hueOf(driverId) };
-  const send = (text: string) => { sendChat(key, text).catch((e: Error) => Alert.alert('Could not send', e.message)); };
+  const send = (text: string) => { sendChat(key, text).catch((e) => setDialog({ title: 'Could not send', message: friendlyError(e), error: true })); };
   const callDriver = () =>
     router.push(`/call/new?type=DRIVER&loadId=${encodeURIComponent(loadId)}&driverId=${encodeURIComponent(driverId)}${truckId ? `&truckId=${encodeURIComponent(truckId)}` : ''}`);
 
@@ -75,17 +72,16 @@ export default function ChatThread() {
           </Pressable>
         )}
         <ScrollView ref={ref} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+          <TopicChecklist title="Driver information" topics={thread?.topics ?? null} onSuggest={(text) => setPrefill({ text, n: Date.now() })} />
           {msgs.length === 0 && !typing && <SystemPill icon="chatbubble" text={`Brief ${name} about this load`} ts={Date.now()} />}
           {msgs.map((m, i) => {
             const showDay = i === 0 || !sameDay(msgs[i - 1].ts, m.ts);
             const fresh = m.ts > mountedAt.current - 1500;
-            const enter = fresh ? FadeInDown.duration(240).springify().damping(16) : undefined;
+            const enter = fresh ? FadeInDown.duration(200).easing(Easing.out(Easing.quad)) : undefined;
             return (
               <View key={m.id} style={s.gap6}>
                 {showDay && <DayPill ts={m.ts} />}
-                {m.from === 'system' ? (
-                  <SystemPill icon="information-circle" text={m.body} ts={m.ts} />
-                ) : m.from === 'me' ? (
+                {m.from === 'me' ? (
                   <Animated.View entering={enter} style={s.meWrap}>
                     <LinearGradient colors={t.meGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[s.bubble, s.me]}>
                       <Text style={[s.text, { color: t.onMe }]}>{m.body}</Text>
@@ -109,12 +105,31 @@ export default function ChatThread() {
             );
           })}
           {typing && <TypingBubble />}
-          {thread?.outcome === 'ASSIGNED' && <SystemPill icon="checkmark-circle" text={`${name} accepted the load`} ts={Date.now()} />}
-          {thread?.over && <SystemPill icon="flag" text="Conversation ended" ts={Date.now()} />}
-          {thread?.scorecard ? <Scorecard data={thread.scorecard} /> : null}
+          {thread?.decision === 'rejected' && <SystemPill icon="close-circle" text={`${name} declined the load`} ts={Date.now()} />}
+          {thread?.decision === 'accepted' && <SystemPill icon="checkmark-circle" text={`${name} accepted the load`} ts={Date.now()} />}
+          <View style={s.assignWrap}>
+            <PressScale onPress={thread?.canAssign && !assigned ? () => setDialog({ title: 'Confirm driver?', message: `${name} accepted the load. Confirm to assign this driver.` }) : undefined}>
+              <Glass strong style={[s.assign, !thread?.canAssign && s.assignOff]}>
+                <Text style={[s.assignText, !thread?.canAssign && { color: t.muted }]}>
+                  {assigned ? 'Driver confirmed' : thread?.canAssign ? 'Confirm driver' : 'Confirm driver (driver must accept and all points be covered)'}
+                </Text>
+              </Glass>
+            </PressScale>
+          </View>
         </ScrollView>
-        {!thread?.over && <Composer placeholder="Message driver" onSend={send} />}
+        <Composer placeholder="Message driver" onSend={send} prefill={prefill} />
       </KeyboardAvoidingView>
+      <ConfirmDialog
+        visible={!!dialog}
+        icon={dialog?.error ? 'alert-circle-outline' : 'checkmark-circle-outline'}
+        destructive={!!dialog?.error}
+        hideCancel={!!dialog?.error}
+        title={dialog?.title ?? ''}
+        message={dialog?.message}
+        confirmLabel={dialog?.error ? 'OK' : 'Confirm'}
+        onCancel={() => setDialog(null)}
+        onConfirm={() => { if (!dialog?.error) setAssigned(true); setDialog(null); }}
+      />
     </Screen>
   );
 }
@@ -136,5 +151,9 @@ const styles = (t: Palette) =>
     text: { fontSize: 16, lineHeight: 22 },
     foot: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', gap: 3, marginTop: 2 },
     time: { fontSize: 11 },
+    assignWrap: { marginTop: 8 },
+    assign: { paddingVertical: 14, paddingHorizontal: 14, alignItems: 'center', borderColor: t.green },
+    assignOff: { borderColor: t.chipBorder, opacity: 0.7 },
+    assignText: { color: t.green, fontWeight: '900', fontSize: 15, textAlign: 'center' },
     timeMe: { color: 'rgba(255,255,255,0.75)' },
   });

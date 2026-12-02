@@ -63,7 +63,7 @@ export default function Calls() {
           <View style={s.meta}>
             <Ionicons name="arrow-up-outline" size={14} color={active ? t.green : failed ? t.rose : t.muted} />
             <Text style={[s.metaText, active && { color: t.green }]}>
-              {item.type === 'BROKER' ? 'Broker' : 'Driver'} · {active ? 'In progress (tap to resume)' : `${END_LABEL[item.endReason ?? ''] ?? 'Ended'}${item.durationSec ? ` · ${duration(item.durationSec)}` : ''}`}
+              {item.type === 'BROKER' ? 'Broker' : 'Driver'} · {active ? 'In progress (tap to resume)' : `${END_LABEL[item.endReason ?? ''] ?? 'Ended'}${item.durationSec ? ` · ${duration(Math.min(item.durationSec, item.maxDurationSec || item.durationSec))}` : ''}`}
             </Text>
             {item.loadId ? <LoadChip id={item.loadId} label={loads[item.loadId]?.referenceId ?? 'View load'} /> : null}
           </View>

@@ -120,6 +120,8 @@ export interface BrokerSession {
   canConfirm: boolean;
   agreementConfirmed: boolean;
   messages?: Record<string, unknown>[];
+  /** Mandatory-information checklist . Read it with parseTopics. */
+  topics?: unknown;
   /** Set while a broker reply is queued (the text is hidden until deliverAt). */
   pendingReply?: { deliverAt?: string; secondsLeft?: number } | null;
   createdAt?: string;
@@ -131,6 +133,8 @@ export interface MailMessage {
   from: 'student' | 'broker';
   body: string;
   subject?: string;
+  /** CALL when the line came from a voice call. */
+  channel?: string;
   ts: number;
 }
 
@@ -210,22 +214,6 @@ export interface CallTurnResult {
   scorecard?: Record<string, unknown> | null;
 }
 
-export interface DriverBriefingBody {
-  loadId: string;
-  driverId: string;
-  truckId?: string;
-  message: string;
-}
-
-export interface DriverBriefingReply {
-  sessionKey: string;
-  reply: string;
-  outcome: string | null;
-  sessionOver: boolean;
-  turn: number | null;
-  scorecard: Record<string, unknown> | null;
-}
-
 export interface LoadBroker {
   company: CompanyCard;
   contact: { name: string; title?: string; company?: string; phone?: string; email?: string };
@@ -249,38 +237,4 @@ export interface ProfileStats {
   totalDays?: number;
   /** earned = the server set awardedAt. */
   achievements: { title: string; detail?: string; earned: boolean }[];
-}
-
-export interface JourneyDayView {
-  day: number;
-  status: 'COMPLETED' | 'CURRENT' | 'AVAILABLE' | 'LOCKED_DATE' | 'LOCKED_PREREQ';
-  title: string;
-  zone?: string;
-  stars: number;
-  lockedReason?: string;
-  availableOn?: string;
-  description?: string;
-  minutes?: number;
-  rewardXp?: number;
-  rewardStars?: number;
-  milestone: boolean;
-  objectives: { label: string; done: boolean }[];
-  primaryRoute?: string;
-}
-
-/** What the Journey screen shows, read from GET /api/journey. */
-export interface JourneyView {
-  days: JourneyDayView[];
-  currentDay: number | null;
-  completedCount: number;
-  totalDays: number;
-  allComplete: boolean;
-  demoMode: boolean;
-  simulatorOpen: boolean;
-  simulatorOpensOn?: string;
-  /** The day being played, with its objectives and which are done. */
-  active: { day?: number; objectives: { label: string; done: boolean }[] } | null;
-  xp?: number;
-  level?: number;
-  stars?: number;
 }
