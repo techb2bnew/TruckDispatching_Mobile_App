@@ -6,6 +6,8 @@ export type RootStackParamList = {
   Dialer: undefined;
   NewChat: undefined;
   Profile: undefined;
+  Inbox: undefined;
+  IncomingCall: { callId: string; driverId?: string; loadId?: string };
   Compose: { loadId?: string } | undefined;
   ActiveCall: { callId?: string; type?: 'BROKER' | 'DRIVER'; loadId?: string; driverId?: string; truckId?: string };
   MailThread: { id: string };
@@ -33,6 +35,7 @@ function resolve(href: string): Target {
       return { name: 'Tabs', params: { screen: seg[0] } };
     case 'dialer': return { name: 'Dialer' };
     case 'profile': return { name: 'Profile' };
+    case 'inbox': return { name: 'Inbox' };
     case 'call': return { name: 'ActiveCall', params };
     case 'mail': return seg[1] === 'compose' ? { name: 'Compose', params } : { name: 'MailThread', params: { id: seg[1] } };
     case 'chat': return seg[1] === 'new' ? { name: 'NewChat' } : { name: 'ChatThread', params };

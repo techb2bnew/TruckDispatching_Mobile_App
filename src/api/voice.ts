@@ -1,0 +1,51 @@
+import { ApiError, tokenStore } from './client';
+import { DEFAULT_HEADERS, REQUEST_TIMEOUT_MS, VOICE_API_BASE_URL } from './config';
+
+export interface VoiceToken { token: string; agentId: string }
+
+/**
+ * Short-lived WebRTC conversation token for the ElevenLabs voice agent (the provider key never lives in the app).
+ * GET /voice-demo/token?driver=<driverId>   leave `driverId` empty for a broker call.
+ * Authenticated with the student's own login token.
+ */
+export async function getVoiceToken(driverId?: string): Promise<VoiceToken> {
+  const tokens = await tokenStore.get();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${VOICE_API_BASE_URL}/voice-demo/token${driverId ? `?driver=${encodeURIComponent(driverId)}` : ''}`, {
+      headers: { ...DEFAULT_HEADERS, ...(tokens ? { Authorization: `Bearer ${tokens.accessToken}` } : {}) },
+      signal: ctrl.signal,
+    });
+    const json = (await res.json().catch(() => ({}))) as { token?: string; agent_id?: string; error?: { message?: string } };
+    if (!res.ok || !json.token) throw new ApiError(res.status, `HTTP_${res.status}`, json.error?.message ?? `Could not start the voice call (${res.status})`);
+    return { token: json.token, agentId: json.agent_id ?? '' };
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new ApiError(0, 'NETWORK', 'Cannot reach the voice server. Check your internet.');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The broker's first words, spoken by the agent when the call connects.
+ * GET /voice-demo/opening?uid=<userId>&load=<loadId>&token=<accessToken>
+ * Returns an empty string if the server has nothing (the agent then opens by itself).
+ */
+export async function getVoiceOpening(userId: string, loadId: string | undefined, accessToken: string): Promise<string> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const q = `uid=${encodeURIComponent(userId)}${loadId ? `&load=${encodeURIComponent(loadId)}` : ''}&token=${encodeURIComponent(accessToken)}`;
+    const res = await fetch(`${VOICE_API_BASE_URL}/voice-demo/opening?${q}`, { headers: DEFAULT_HEADERS, signal: ctrl.signal });
+    if (!res.ok) return '';
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const v = json.opening ?? json.text ?? json.message;
+    return typeof v === 'string' ? v : '';
+  } catch {
+    return '';
+  } finally {
+    clearTimeout(timer);
+  }
+}

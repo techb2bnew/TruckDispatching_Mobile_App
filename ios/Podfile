@@ -5,8 +5,12 @@ require Pod::Executable.execute_command('node', ['-p',
     {paths: [process.argv[1]]},
   )', __dir__]).strip
 
+# Firebase needs its pods built as static frameworks.
+$RNFirebaseAsStaticFramework = true
+
 platform :ios, min_ios_version_supported
 prepare_react_native_project!
+use_modular_headers!
 
 linkage = ENV['USE_FRAMEWORKS']
 if linkage != nil
@@ -30,5 +34,13 @@ target 'TDDispatcher' do
       :mac_catalyst_enabled => false,
       # :ccache_enabled => true
     )
+    # Some Firebase resource bundles still target iOS 9-12, which current Xcode rejects.
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |bc|
+        if bc.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 15.0
+          bc.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+        end
+      end
+    end
   end
 end

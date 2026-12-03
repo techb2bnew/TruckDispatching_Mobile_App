@@ -4,6 +4,8 @@ import type { Tokens } from './types';
 
 /** Server error shape: { error: { code, message, details } }. status 0 = network/timeout. */
 export class ApiError extends Error {
+  /** Seconds until the rate limit resets (RateLimit-Reset header on 429). */
+  retryAfterSec?: number;
   constructor(public status: number, public code: string, message: string, public details?: unknown) {
     super(message);
   }
@@ -72,7 +74,10 @@ async function parse<T>(res: Response): Promise<T> {
   const json = text ? safeJson(text) : undefined;
   if (!res.ok) {
     const err = (json as { error?: { code?: string; message?: string; details?: unknown } } | undefined)?.error;
-    throw new ApiError(res.status, err?.code ?? 'HTTP_' + res.status, err?.message ?? `Request failed (${res.status})`, json);
+    const e = new ApiError(res.status, err?.code ?? 'HTTP_' + res.status, err?.message ?? `Request failed (${res.status})`, json);
+    const wait = Number(res.headers.get('RateLimit-Reset') ?? res.headers.get('Retry-After'));
+    if (res.status === 429 && Number.isFinite(wait) && wait > 0) e.retryAfterSec = Math.ceil(wait);
+    throw e;
   }
   return json as T;
 }

@@ -2,7 +2,7 @@ import Ionicons from '@react-native-vector-icons/ionicons/static';
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { getCompanyBroker, lastActivity, listBrokerSessions, mailMessages, type LoadBroker } from '../api';
+import { FEATURES, getCompanyBroker, lastActivity, listBrokerSessions, mailMessages, type LoadBroker } from '../api';
 import { TabScreen } from '../components/TabScreen';
 import { Avatar, Empty, LoadChip, PressScale } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
@@ -85,6 +85,12 @@ export default function Mails() {
       renderItem={render}
       empty={empty}
       search={{ placeholder: 'Search mails', value: q, onChange: setQ }}
+      headerExtra={FEATURES.inbox ? (
+        <PressScale onPress={() => router.push('/inbox')} style={s.inboxBtn}>
+          <Ionicons name="file-tray-outline" size={16} color={t.accent} />
+          <Text style={s.retryText}>Inbox</Text>
+        </PressScale>
+      ) : undefined}
       action={{ icon: 'create-outline', onPress: () => router.push('/mail/compose') }}
       refreshing={list.loading && !!list.data}
       onRefresh={reload}
@@ -104,6 +110,7 @@ const styles = (t: Palette) =>
     snippet: { color: t.muted, fontSize: 14, lineHeight: 19 },
     meta: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 3 },
     company: { color: t.muted, fontSize: 11, flexShrink: 1 },
+    inboxBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginHorizontal: 14, marginTop: 10, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: t.chipBorder, backgroundColor: t.chipBg },
     retry: { marginTop: 14, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 999, borderWidth: 1, borderColor: t.chipBorder, backgroundColor: t.chipBg },
     retryText: { color: t.accent, fontWeight: '800' },
   });

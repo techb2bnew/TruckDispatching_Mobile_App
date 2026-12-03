@@ -12,7 +12,7 @@ import { router } from '../lib/router';
 import { useThemed, type Palette } from '../theme';
 
 const END_LABEL: Record<string, string> = {
-  HANGUP: 'Ended', TIMEOUT: 'Timed out', DEAL_CLOSED: 'Deal closed', FINISHED: 'Finished', ERROR: 'Failed',
+  HANGUP: 'Ended', TIMEOUT: 'Timed out', RING_TIMEOUT: 'Missed', DEAL_CLOSED: 'Deal closed', FINISHED: 'Finished', ERROR: 'Failed',
 };
 
 export default function Calls() {
@@ -46,7 +46,8 @@ export default function Calls() {
   const render = ({ item }: { item: Call }) => {
     const name = nameOf(item);
     const active = item.status === 'ACTIVE';
-    const failed = item.endReason === 'ERROR' || item.endReason === 'TIMEOUT';
+    const missed = item.status === 'MISSED';
+    const failed = missed || item.endReason === 'ERROR' || item.endReason === 'TIMEOUT';
     const hue = item.type === 'DRIVER' ? drivers.get(item.driverId ?? '')?.hue ?? hueOf(item.driverId ?? 'd') : hueOf(item.loadId ?? 'broker');
     return (
       <Pressable
@@ -63,7 +64,7 @@ export default function Calls() {
           <View style={s.meta}>
             <Ionicons name="arrow-up-outline" size={14} color={active ? t.green : failed ? t.rose : t.muted} />
             <Text style={[s.metaText, active && { color: t.green }]}>
-              {item.type === 'BROKER' ? 'Broker' : 'Driver'} · {active ? 'In progress (tap to resume)' : `${END_LABEL[item.endReason ?? ''] ?? 'Ended'}${item.durationSec ? ` · ${duration(Math.min(item.durationSec, item.maxDurationSec || item.durationSec))}` : ''}`}
+              {item.type === 'BROKER' ? 'Broker' : 'Driver'} · {active ? 'In progress (tap to resume)' : `${missed ? 'Missed' : END_LABEL[item.endReason ?? ''] ?? 'Ended'}${item.durationSec ? ` · ${duration(Math.min(item.durationSec, item.maxDurationSec || item.durationSec))}` : ''}`}
             </Text>
             {item.loadId ? <LoadChip id={item.loadId} label={loads[item.loadId]?.referenceId ?? 'View load'} /> : null}
           </View>

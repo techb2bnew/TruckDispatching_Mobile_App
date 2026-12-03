@@ -2,7 +2,7 @@ import Ionicons from '@react-native-vector-icons/ionicons/static';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
-import { friendlyError, getDriverMap, getLoadCached, type ApiLoad, type Driver } from '../api';
+import { ApiError, commitDeal, friendlyError, getDriverMap, getLoadCached, listBrokerSessions, type ApiLoad, type Driver } from '../api';
 import { ensureThread, refreshThread, sendChat, threadKey, useChatThread } from '../chat/chatStore';
 import { DayPill, SystemPill, Ticks, TypingBubble } from '../components/Bits';
 import { Composer } from '../components/Composer';
@@ -18,7 +18,7 @@ import { router, useLocalSearchParams } from '../lib/router';
 import { useThemed, type Palette } from '../theme';
 
 export default function ChatThread() {
-  const { loadId, driverId, truckId } = useLocalSearchParams<{ loadId: string; driverId: string; truckId?: string }>();
+  const { loadId, driverId, truckId, dealId } = useLocalSearchParams<{ loadId: string; driverId: string; truckId?: string; dealId?: string }>();
   const [t, s] = useThemed(styles);
   const key = threadKey(loadId, driverId, truckId);
   const thread = useChatThread(key);
@@ -29,6 +29,7 @@ export default function ChatThread() {
   const [prefill, setPrefill] = useState<{ text: string; n: number } | undefined>();
   const [dialog, setDialog] = useState<{ title: string; message: string; error?: boolean } | null>(null);
   const [assigned, setAssigned] = useState(false);
+  const [committing, setCommitting] = useState(false);
 
   useEffect(() => { ensureThread(loadId, driverId, truckId); }, [loadId, driverId, truckId]);
   useEffect(() => { getDriverMap().then((m) => setDriver(m.get(driverId))).catch(() => {}); }, [driverId]);
@@ -52,6 +53,22 @@ export default function ChatThread() {
   const name = driver?.name ?? 'Driver';
   const contact = { name, title: truckId ? `Truck ${truckId}` : '', hue: driver?.hue ?? hueOf(driverId) };
   const send = (text: string) => { sendChat(key, text).catch((e) => setDialog({ title: 'Could not send', message: friendlyError(e), error: true })); };
+  // Confirm driver: the server validates the team and creates the dispatch (PUT team was done on the assign screen).
+  const confirmDriver = async () => {
+    setCommitting(true);
+    try {
+      const sessionId = dealId ?? (await listBrokerSessions()).items.find((x) => x.loadId === loadId && (x.agreementConfirmed || x.confirmedAt))?.id;
+      if (!sessionId) throw new Error('Open this load from Loads > Booked and choose the truck and driver first.');
+      const { dispatchSlug } = await commitDeal(sessionId);
+      setAssigned(true);
+      if (dispatchSlug) router.replace(`/track/${encodeURIComponent(dispatchSlug)}`);
+    } catch (e) {
+      const blockers = e instanceof ApiError ? ((e.details as { blockers?: unknown[] } | undefined)?.blockers ?? []).filter((b): b is string => typeof b === 'string') : [];
+      setDialog({ title: 'Could not confirm the driver', message: [friendlyError(e), ...blockers.map((b) => `• ${b}`)].join('\n'), error: true });
+    } finally {
+      setCommitting(false);
+    }
+  };
   const callDriver = () =>
     router.push(`/call/new?type=DRIVER&loadId=${encodeURIComponent(loadId)}&driverId=${encodeURIComponent(driverId)}${truckId ? `&truckId=${encodeURIComponent(truckId)}` : ''}`);
 
@@ -108,10 +125,10 @@ export default function ChatThread() {
           {thread?.decision === 'rejected' && <SystemPill icon="close-circle" text={`${name} declined the load`} ts={Date.now()} />}
           {thread?.decision === 'accepted' && <SystemPill icon="checkmark-circle" text={`${name} accepted the load`} ts={Date.now()} />}
           <View style={s.assignWrap}>
-            <PressScale onPress={thread?.canAssign && !assigned ? () => setDialog({ title: 'Confirm driver?', message: `${name} accepted the load. Confirm to assign this driver.` }) : undefined}>
+            <PressScale onPress={thread?.canAssign && !assigned && !committing ? () => setDialog({ title: 'Confirm driver?', message: `${name} accepted the load. Confirm to assign this driver.` }) : undefined}>
               <Glass strong style={[s.assign, !thread?.canAssign && s.assignOff]}>
                 <Text style={[s.assignText, !thread?.canAssign && { color: t.muted }]}>
-                  {assigned ? 'Driver confirmed' : thread?.canAssign ? 'Confirm driver' : 'Confirm driver (driver must accept and all points be covered)'}
+                  {assigned ? 'Driver confirmed' : committing ? 'Confirming…' : thread?.canAssign ? 'Confirm driver' : 'Confirm driver (driver must accept and all points be covered)'}
                 </Text>
               </Glass>
             </PressScale>
@@ -128,7 +145,7 @@ export default function ChatThread() {
         message={dialog?.message}
         confirmLabel={dialog?.error ? 'OK' : 'Confirm'}
         onCancel={() => setDialog(null)}
-        onConfirm={() => { if (!dialog?.error) setAssigned(true); setDialog(null); }}
+        onConfirm={() => { const ok = !dialog?.error; setDialog(null); if (ok) confirmDriver(); }}
       />
     </Screen>
   );

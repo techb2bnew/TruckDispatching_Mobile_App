@@ -1,6 +1,6 @@
 import { request } from './client';
 
-export type ShipmentStatus = 'PICKUP_CONFIRMED' | 'IN_TRANSIT' | 'DELIVERY_CONFIRMED' | 'POD_VERIFIED' | 'COMPLETED';
+export type ShipmentStatus = 'BOOKED' | 'DRIVER_ASSIGNED' | 'PICKUP_CONFIRMED' | 'IN_TRANSIT' | 'DELIVERY_CONFIRMED' | 'POD_VERIFIED' | 'COMPLETED';
 
 /** Order the student moves a shipment through. */
 export const SHIPMENT_STEPS: { status: ShipmentStatus; label: string }[] = [
@@ -39,8 +39,9 @@ export const getTrackingState = (slug: string) =>
   request<Record<string, unknown>>('GET', `/api/tracking/${encodeURIComponent(slug)}/state`);
 export const getTrackingLogs = (slug: string) =>
   request<Record<string, unknown>>('GET', `/api/tracking/${encodeURIComponent(slug)}/logs`);
-export const setShipmentStatus = (slug: string, to: ShipmentStatus) =>
-  request<Record<string, unknown>>('POST', `/api/tracking/${encodeURIComponent(slug)}/status`, { body: { to } });
+/** Moves the load forward step by step up to `to`. Repeating a call is safe; it cannot move backwards. */
+export const setShipmentStatus = (slug: string, to: ShipmentStatus, delayed?: boolean) =>
+  request<Record<string, unknown>>('POST', `/api/tracking/${encodeURIComponent(slug)}/status`, { body: delayed === undefined ? { to } : { to, delayed } });
 
 export function parseShipments(raw: unknown): Shipment[] {
   return list(raw, 'items', 'shipments', 'dispatches', 'tracking')
@@ -48,13 +49,15 @@ export function parseShipments(raw: unknown): Shipment[] {
       const o = obj(x);
       const slug = str(o?.slug, o?.dispatchSlug, o?.id);
       if (!o || !slug) return null;
-      const state = obj(o.state);
+      const state = obj(o.state) ?? obj(o.trackingState);
+      const driver = obj(o.driver);
+      const summary = obj(o.summary);
       return {
         slug,
         title: str(o.title, o.name, o.referenceId, o.route) ?? slug,
-        status: str(obj(o.status)?.label, o.loadStatus, typeof o.status === 'string' ? o.status : undefined, state?.status, o.phase),
+        status: str(summary?.status, obj(o.status)?.label, o.loadStatus, typeof o.status === 'string' ? o.status : undefined, state?.status, typeof o.trackingState === 'string' ? o.trackingState : undefined, o.phase),
         loadId: str(o.loadId),
-        driverId: str(o.driverId),
+        driverId: str(o.driverId, obj(o.assignment)?.driverId, driver?.id, driver?.driverId),
         route: str(obj(o.broker)?.name, o.route),
         progressPct: num(o.progressPct, o.progress, state?.progressPct, state?.progress),
       };
