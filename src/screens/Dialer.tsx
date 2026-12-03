@@ -8,7 +8,6 @@ import { DriverList } from '../components/Pickers';
 import { Header, PressScale } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
 import { placeLabel } from '../lib/loadFormat';
-import { callHref } from '../lib/callHref';
 import { router } from '../lib/router';
 import { radius, useThemed, type Palette } from '../theme';
 
@@ -27,10 +26,11 @@ export default function Dialer() {
 
   const call = () => {
     if (!ok) return;
-    // The broker call is a real voice call (microphone and speaker); the driver call is still typed for now.
+    // Both calls are real voice calls (microphone and speaker); the backend runs the driver one.
+    const q = (o: Record<string, string | undefined>) => Object.entries(o).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join('&');
     router.replace(type === 'BROKER'
-      ? `/voice?loadId=${encodeURIComponent(loadId ?? '')}`
-      : callHref({ type, loadId, driverId: driver?.id, truckId: driver?.truckId }));
+      ? `/voice?${q({ loadId })}`
+      : `/voice?${q({ loadId, driverId: driver?.id, truckId: driver?.truckId ?? undefined, driverName: driver?.name })}`);
   };
 
   return (

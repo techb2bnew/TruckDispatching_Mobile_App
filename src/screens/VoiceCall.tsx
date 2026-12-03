@@ -5,7 +5,7 @@ import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import InCallManager from 'react-native-incall-manager';
 import { WebView } from 'react-native-webview';
-import { getLoadCached, type ApiLoad } from '../api';
+import { endCall, friendlyError, getLoadCached, startCall, type ApiLoad } from '../api';
 import { tokenStore } from '../api/client';
 import { VOICE_BASE_URL } from '../api/voice';
 import { useAuth } from '../auth/AuthContext';
@@ -38,7 +38,7 @@ function Body() {
   const [t, s] = useThemed(styles);
   const { top, bottom } = useSafeAreaInsets();
   const { user } = useAuth();
-  const { loadId } = useLocalSearchParams<{ loadId?: string }>();
+  const { loadId, driverId, truckId, driverName } = useLocalSearchParams<{ loadId?: string; driverId?: string; truckId?: string; driverName?: string }>();
   const web = useRef<WebView>(null);
   const scroll = useRef<ScrollViewInstance>(null);
 
@@ -55,12 +55,24 @@ function Body() {
   const [now, setNow] = useState(Date.now());
   const [endedAfter, setEndedAfter] = useState(0);
   const [attempt, setAttempt] = useState(0);
+  // A driver call is a call record first (the backend runs it: briefing, assignment, transcript); the voice page then speaks for it.
+  const [callId, setCallId] = useState<string | null | undefined>(driverId ? undefined : null);
+  useEffect(() => {
+    if (!driverId) return;
+    let live = true;
+    setCallId(undefined);
+    startCall({ type: 'DRIVER', loadId, driverId, truckId })
+      .then((c) => { if (live) setCallId(c.id); })
+      .catch((e) => { if (live) { setError(friendlyError(e)); setPhase('error'); } });
+    return () => { live = false; };
+  }, [driverId, loadId, truckId, attempt]);
+  const finishDriverCall = useCallback(() => { if (callId) endCall(callId).catch(() => {}); }, [callId]);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, {
       title: 'Microphone',
-      message: 'The app needs the microphone so you can talk to the broker.',
+      message: 'The app needs the microphone so you can talk on the call.',
       buttonPositive: 'Allow',
     }).then((r) => setAllowed(r === PermissionsAndroid.RESULTS.GRANTED)).catch(() => setAllowed(false));
   }, []);
@@ -94,7 +106,7 @@ function Body() {
     try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'status') {
       if (m.v === 'connected') { setPhase('active'); setStartedAt(Date.now()); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); }
-      else if (m.v === 'ended') { setEndedAfter(startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0); setSpeaking(false); setPhase((p) => (p === 'error' ? p : 'ended')); }
+      else if (m.v === 'ended') { finishDriverCall(); setEndedAfter(startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0); setSpeaking(false); setPhase((p) => (p === 'error' ? p : 'ended')); }
       else if (m.v === 'error') { setError(m.message ?? 'Could not connect'); setPhase('error'); }
     } else if (m.t === 'mode') setSpeaking(m.v === 'speaking');
     else if (m.t === 'msg' && m.text) setLines((x) => [...x, { id: `${Date.now()}${x.length}`, mine: m.who === 'you', text: m.text! }]);
@@ -103,6 +115,7 @@ function Body() {
   const hangUp = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (phase === 'active' || phase === 'connecting') send({ t: 'hangup' });
+    finishDriverCall();
     router.back();
   };
   const toggleMute = () => { const v = !muted; setMuted(v); send({ t: 'mute', v }); };
@@ -113,8 +126,8 @@ function Body() {
   };
   const retry = () => { setError(null); setPhase('connecting'); setLines([]); setAttempt((a) => a + 1); };
 
-  const name = load?.company?.name ?? 'Broker';
-  const hue = hueOf(load?.companyId ?? 'broker');
+  const name = driverId ? (driverName ?? 'Driver') : (load?.company?.name ?? 'Broker');
+  const hue = hueOf(driverId ?? load?.companyId ?? 'broker');
   const secs = phase === 'ended' ? endedAfter : startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0;
   const status = phase === 'connecting' ? 'Calling…'
     : phase === 'error' ? 'Could not connect'
@@ -123,12 +136,12 @@ function Body() {
 
   const uid = encodeURIComponent(user?.id ?? 'student');
   // The call is about the load picked in the dialer: the agent reads it from the backend, and the broker opens on it.
-  const first = load
+  const first = driverId ? `Yeah, ${driverName ?? 'this is the driver'} here. Go ahead.` : load
     ? `Hey, thanks for calling. You're looking at ${load.id}, ${placeLabel(load.trip.origin)} to ${placeLabel(load.trip.destination)}. What do you need on it?`
     : '';
   const uri = `${VOICE_BASE_URL}/voice-demo?embed=1&autostart=1&uid=${uid}`
     + `${token ? `&token=${encodeURIComponent(token)}` : ''}`
-    + `${loadId ? `&load=${encodeURIComponent(loadId)}` : ''}${first ? `&first=${encodeURIComponent(first)}` : ''}`;
+    + `${loadId ? `&load=${encodeURIComponent(loadId)}` : ''}${driverId && callId ? `&driver=${encodeURIComponent(driverId)}&callid=${encodeURIComponent(callId)}` : ''}${first ? `&first=${encodeURIComponent(first)}` : ''}`;
 
   return (
     <View style={[s.root, { paddingTop: top + 24, paddingBottom: bottom + 48 }]}>
@@ -189,7 +202,7 @@ function Body() {
       </PressScale>
 
       {/* The voice runs here, out of sight. Kept mounted for the whole call. */}
-      {allowed && token !== undefined && loadTried && (
+      {allowed && token !== undefined && loadTried && callId !== undefined && (
         <WebView
           key={attempt}
           ref={web as never}

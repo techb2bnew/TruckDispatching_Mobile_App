@@ -8,7 +8,7 @@ export type RootStackParamList = {
   Profile: undefined;
   Compose: { loadId?: string } | undefined;
   ActiveCall: { callId?: string; type?: 'BROKER' | 'DRIVER'; loadId?: string; driverId?: string; truckId?: string };
-  VoiceCall: { loadId?: string } | undefined;
+  VoiceCall: { loadId?: string; driverId?: string; truckId?: string; driverName?: string } | undefined;
   MailThread: { id: string };
   ChatThread: { loadId: string; driverId: string; truckId?: string };
   LoadDetail: { id: string };
