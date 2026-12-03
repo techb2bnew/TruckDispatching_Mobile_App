@@ -1,8 +1,11 @@
 /**
- * API settings. Base URL ek hi jagah hai: ngrok URL badle to sirf yahin badalna hai.
- * Phone par `localhost` nahi chalta, isliye ngrok URL ya laptop ka IP use karo.
+ * API settings. Development uses ADB reverse over USB; release builds keep the
+ * hosted API.
  */
-export const API_BASE_URL = 'https://menthaceous-jimmie-nonglutenous.ngrok-free.dev';
+const DEVELOPMENT_API_URL = 'http://localhost:4000';
+const RELEASE_API_URL = 'https://menthaceous-jimmie-nonglutenous.ngrok-free.dev';
+
+export const API_BASE_URL = __DEV__ ? DEVELOPMENT_API_URL : RELEASE_API_URL;
 
 export const REQUEST_TIMEOUT_MS = 20_000;
 

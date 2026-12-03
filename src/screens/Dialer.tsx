@@ -27,8 +27,9 @@ export default function Dialer() {
 
   const call = () => {
     if (!ok) return;
+    // The broker call is a real voice call (microphone and speaker); the driver call is still typed for now.
     router.replace(type === 'BROKER'
-      ? callHref({ type, loadId })
+      ? `/voice?loadId=${encodeURIComponent(loadId ?? '')}`
       : callHref({ type, loadId, driverId: driver?.id, truckId: driver?.truckId }));
   };
 

@@ -15,6 +15,7 @@ import Dialer from '../screens/Dialer';
 import DealAssign from '../screens/DealAssign';
 import Roster from '../screens/Roster';
 import TrackingDetail from '../screens/TrackingDetail';
+import VoiceCall from '../screens/VoiceCall';
 import LoadDetail from '../screens/LoadDetail';
 import Loads from '../screens/Loads';
 import Login from '../screens/Login';
@@ -107,6 +108,11 @@ export function RootNavigator() {
                 animation: 'fade',
                 gestureEnabled: false,
               }}
+            />
+            <Stack.Screen
+              name="VoiceCall"
+              component={VoiceCall}
+              options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }}
             />
             <Stack.Screen name="Profile" component={Profile} />
             <Stack.Screen name="MailThread" component={MailThread} />
