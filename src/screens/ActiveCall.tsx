@@ -33,7 +33,7 @@ export default function ActiveCall() {
 }
 
 function Body() {
-  const p = useLocalSearchParams<{ callId?: string; type?: CallType; loadId?: string; driverId?: string; truckId?: string }>();
+  const p = useLocalSearchParams<{ callId?: string; type?: CallType; loadId?: string; driverId?: string; truckId?: string; companyId?: string; dialed?: string; companyName?: string; contactName?: string }>();
   const [t, s] = useThemed(styles);
   const { top, bottom } = useSafeAreaInsets();
   const [call, setCall] = useState<CallDetail | null>(null);
@@ -86,8 +86,8 @@ function Body() {
   useEffect(() => { if (driverId) getDriverMap().then((m) => setDriver(m.get(driverId))).catch(() => {}); }, [driverId]);
   useEffect(() => { if (loadId) getLoadCached(loadId).then(setLoad).catch(() => {}); }, [loadId]);
 
-  const name = type === 'DRIVER' ? driver?.name ?? 'Driver' : load?.company?.name ?? 'Broker';
-  const hue = type === 'DRIVER' ? driver?.hue ?? hueOf(driverId ?? 'd') : hueOf(load?.companyId ?? 'broker');
+  const name = type === 'DRIVER' ? driver?.name ?? 'Driver' : p.companyName ?? load?.company?.name ?? 'Broker';
+  const hue = type === 'DRIVER' ? driver?.hue ?? hueOf(driverId ?? 'd') : hueOf(p.companyId ?? load?.companyId ?? 'broker');
 
   // ---- clock ----
   useEffect(() => {
@@ -169,6 +169,7 @@ function Body() {
         </PulseRings>
         <Text style={s.name}>{name}</Text>
         <Text style={[s.status, phase === 'active' && { color: t.green }, phase === 'error' && { color: t.rose }]}>{status}</Text>
+        {type === 'BROKER' && p.contactName ? <Text style={s.ctx}>{p.contactName}</Text> : null}
         {loadId ? <LoadChip id={loadId} label={load?.referenceId ?? 'View load'} center /> : null}
         {load ? <Text style={s.ctx}>{placeLabel(load.trip.origin)} → {placeLabel(load.trip.destination)}</Text> : null}
       </Animated.View>
@@ -187,7 +188,7 @@ function Body() {
 
       {FEATURES.voiceCalls && phase === 'active' && (call || type === 'BROKER') && (
         <View style={s.fill}>
-          <VoicePane driverId={type === 'DRIVER' ? driverId ?? undefined : undefined} loadId={loadId ?? undefined} backendCallId={type === 'DRIVER' ? call?.id : undefined} driverOpening={type === 'DRIVER' && typeof call?.driver?.opening === 'string' ? call.driver.opening : undefined} onError={onVoiceError} />
+          <VoicePane driverId={type === 'DRIVER' ? driverId ?? undefined : undefined} loadId={loadId ?? undefined} companyId={type === 'BROKER' ? p.companyId : undefined} backendCallId={type === 'DRIVER' ? call?.id : undefined} driverOpening={type === 'DRIVER' && typeof call?.driver?.opening === 'string' ? call.driver.opening : undefined} onError={onVoiceError} />
         </View>
       )}
 

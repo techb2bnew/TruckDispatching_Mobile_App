@@ -192,6 +192,11 @@ export interface CallDetail extends Call {
   turns?: CallTurn[];
 }
 
+/** GET /api/contacts/lookup: who owns a dialed number. 404 NUMBER_NOT_IN_SERVICE means nobody does. */
+export interface BrokerNumber { type: 'BROKER'; companyId: string; name: string; contactName?: string | null; phone: string }
+export interface DriverNumber { type: 'DRIVER'; driverId: string; name: string; phone: string; truckId?: string | null }
+export type NumberLookup = BrokerNumber | DriverNumber;
+
 export interface StartCallBody {
   type: CallType;
   loadId?: string;

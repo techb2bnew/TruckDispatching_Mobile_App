@@ -46,14 +46,14 @@ export async function getVoiceToken(driverId?: string): Promise<VoiceToken> {
 
 /**
  * The broker's first words, spoken by the agent when the call connects.
- * GET /voice-demo/opening?uid=<userId>&load=<loadId>&token=<accessToken>
+ * GET /voice-demo/opening?uid=<userId>&company=<companyId>&token=<accessToken>   (or load=<loadId> for the older load-based call)
  * Returns an empty string if the server has nothing (the agent then opens by itself).
  */
-export async function getVoiceOpening(userId: string, loadId: string | undefined, accessToken: string): Promise<string> {
+export async function getVoiceOpening(userId: string, target: { loadId?: string; companyId?: string }, accessToken: string): Promise<string> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const q = `uid=${encodeURIComponent(userId)}${loadId ? `&load=${encodeURIComponent(loadId)}` : ''}&token=${encodeURIComponent(accessToken)}`;
+    const q = `uid=${encodeURIComponent(userId)}${target.companyId ? `&company=${encodeURIComponent(target.companyId)}` : target.loadId ? `&load=${encodeURIComponent(target.loadId)}` : ''}&token=${encodeURIComponent(accessToken)}`;
     const res = await fetch(`${await voiceBase()}/voice-demo/opening?${q}`, { headers: DEFAULT_HEADERS, signal: ctrl.signal });
     if (!res.ok) return '';
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;

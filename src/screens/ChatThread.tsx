@@ -15,6 +15,7 @@ import { LoadChip, PressScale } from '../components/ui';
 import { clock, hueOf, sameDay } from '../lib/format';
 import { equipmentLabel, placeLabel, rateLabel } from '../lib/loadFormat';
 import { router, useLocalSearchParams } from '../lib/router';
+import { usePushRefresh } from '../push/pushEvents';
 import { useThemed, type Palette } from '../theme';
 
 export default function ChatThread() {
@@ -42,6 +43,8 @@ export default function ChatThread() {
     const h = setInterval(load, 15_000);
     return () => clearInterval(h);
   }, [key]);
+
+  usePushRefresh(['driver_chat'], () => { refreshThread(key).catch(() => {}); });
 
   const msgs = useMemo(() => thread?.messages ?? [], [thread?.messages]);
   const typing = !!thread?.typing;

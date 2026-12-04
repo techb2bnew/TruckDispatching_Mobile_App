@@ -3,13 +3,17 @@ import { StackActions, createNavigationContainerRef, useRoute } from '@react-nav
 export type RootStackParamList = {
   Login: undefined;
   Tabs: { screen?: string } | undefined;
-  Dialer: undefined;
+  Dialer: { number?: string } | undefined;
   NewChat: undefined;
   Profile: undefined;
   Inbox: undefined;
   IncomingCall: { callId: string; driverId?: string; loadId?: string };
   Compose: { loadId?: string } | undefined;
-  ActiveCall: { callId?: string; type?: 'BROKER' | 'DRIVER'; loadId?: string; driverId?: string; truckId?: string };
+  ActiveCall: {
+    callId?: string; type?: 'BROKER' | 'DRIVER'; loadId?: string; driverId?: string; truckId?: string;
+    /** Broker call by number: the company that answers (no load), what was dialed, and who answers. */
+    companyId?: string; dialed?: string; companyName?: string; contactName?: string;
+  };
   MailThread: { id: string };
   ChatThread: { loadId: string; driverId: string; truckId?: string };
   LoadDetail: { id: string };
@@ -33,7 +37,7 @@ function resolve(href: string): Target {
   switch (seg[0]) {
     case 'mails': case 'roster': case 'chats': case 'calls': case 'loads':
       return { name: 'Tabs', params: { screen: seg[0] } };
-    case 'dialer': return { name: 'Dialer' };
+    case 'dialer': return { name: 'Dialer', params };
     case 'profile': return { name: 'Profile' };
     case 'inbox': return { name: 'Inbox' };
     case 'call': return { name: 'ActiveCall', params };

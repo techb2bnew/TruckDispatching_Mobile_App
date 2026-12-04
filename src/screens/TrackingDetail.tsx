@@ -14,6 +14,7 @@ import { Glass, Screen } from '../components/glass';
 import { Header, PressScale } from '../components/ui';
 import { clock, sameDay } from '../lib/format';
 import { useLocalSearchParams } from '../lib/router';
+import { usePushRefresh } from '../push/pushEvents';
 import { radius, useThemed, type Palette } from '../theme';
 
 /** One shipment: status, progress steps, tracking log and the driver chat (refreshed every 15 s while open). */
@@ -34,6 +35,8 @@ export default function TrackingDetail() {
     if (lg.status === 'fulfilled') setLogs(parseLogs(lg.value));
     if (ch.status === 'fulfilled') setChat(parseDriverChat(ch.value));
   }, [slug]);
+
+  usePushRefresh(['driver_chat', 'tracking'], refresh);
 
   useEffect(() => {
     refresh();

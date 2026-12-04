@@ -5,7 +5,6 @@ import { getLoad, getLoadBroker, type ApiLoad } from '../api';
 import { Glass, Screen } from '../components/glass';
 import { Avatar, Empty, GlassBtn, Header, PressScale } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
-import { callHref } from '../lib/callHref';
 import { equipmentLabel, pickupLabel, placeLabel, rateLabel } from '../lib/loadFormat';
 import { router, useLocalSearchParams } from '../lib/router';
 import { useThemed, type Palette } from '../theme';
@@ -56,7 +55,9 @@ function ApiLoadDetail({ id }: { id: string }) {
   }
 
   const b = broker.data;
-  const phone = b?.contact.phone ?? l.contact?.phone;
+  // Loads booked or bid on the board have no phone (the broker is not called); a load without insurance has none either.
+  const booking = l.meta?.booking;
+  const phone = booking ? undefined : b?.contact.phone ?? l.contact?.phone ?? undefined;
   const email = b?.contact.email ?? l.contact?.email;
 
   return (
@@ -98,9 +99,11 @@ function ApiLoadDetail({ id }: { id: string }) {
                 {[b?.contact.title, b?.company.name ?? l.company?.name].filter(Boolean).join(' · ')}
               </Text>
               {email ? <Text style={s.pSub} numberOfLines={1}>{email}</Text> : null}
+              {phone ? <Text style={s.pSub} numberOfLines={1}>{phone}</Text> : null}
+              {booking ? <Text style={s.pSub}>{booking === 'book' ? 'Book this load on the load board' : 'Bid on this load on the load board'}</Text> : null}
               {b?.company.rating != null ? <Text style={s.pSub}>★ {b.company.rating.toFixed(1)} · pays in {b.company.daysToPay} days</Text> : null}
             </View>
-            {phone ? <GlassBtn icon="call" color={t.green} size={40} onPress={() => router.push(callHref({ type: 'BROKER', loadId: l.id }))} /> : null}
+            {phone ? <GlassBtn icon="call" color={t.green} size={40} onPress={() => router.push(`/dialer?number=${encodeURIComponent(phone.replace(/\D/g, ''))}`)} /> : null}
           </Glass>
         </Animated.View>
         <PressScale onPress={() => router.push(`/mail/compose?loadId=${encodeURIComponent(l.id)}`)} scale={0.98}>
