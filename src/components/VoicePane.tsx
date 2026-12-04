@@ -2,6 +2,7 @@ import Ionicons from '@react-native-vector-icons/ionicons/static';
 import { ConversationProvider, useConversationControls, useConversationInput, useConversationMode, useConversationStatus } from '@elevenlabs/react-native';
 import { useEffect, useRef, useState } from 'react';
 import { PermissionsAndroid, Platform, StyleSheet, Text, View } from 'react-native';
+import { AudioSession } from '@livekit/react-native';
 import { friendlyError, getMe, getVoiceOpening, getVoiceToken } from '../api';
 import { tokenStore } from '../api/client';
 import { Glass } from './glass';
@@ -38,6 +39,24 @@ async function micAllowed(): Promise<boolean> {
   return (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) === PermissionsAndroid.RESULTS.GRANTED;
 }
 
+/** The library starts every call on the loudspeaker; calls here start on the ear speaker and the button switches. */
+async function routeAudio(loud: boolean) {
+  try {
+    if (Platform.OS === 'ios') {
+      await AudioSession.setAppleAudioConfiguration({
+        audioCategory: 'playAndRecord',
+        audioCategoryOptions: loud ? ['allowBluetooth', 'allowBluetoothA2DP', 'allowAirPlay', 'defaultToSpeaker'] : ['allowBluetooth', 'allowBluetoothA2DP', 'allowAirPlay'],
+        audioMode: loud ? 'videoChat' : 'voiceChat',
+      });
+      await AudioSession.selectAudioOutput(loud ? 'force_speaker' : 'default');
+    } else {
+      await AudioSession.selectAudioOutput(loud ? 'speaker' : 'earpiece');
+    }
+  } catch (e) {
+    console.log('[voice] audio route failed', e);
+  }
+}
+
 function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onError }: Props) {
   const [t, s] = useThemed(styles);
   const { startSession, endSession } = useConversationControls();
@@ -46,6 +65,7 @@ function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onEr
   const { isMuted, setMuted } = useConversationInput();
   const [starting, setStarting] = useState(true);
   const [warn, setWarn] = useState('');
+  const [loud, setLoud] = useState(false);
   const started = useRef(false);
 
   useEffect(() => {
@@ -88,18 +108,28 @@ function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onEr
     return () => { endSession(); };
   }, [driverId, loadId, companyId, backendCallId, driverOpening, onError, startSession, endSession]);
 
+  useEffect(() => { if (status === 'connected') routeAudio(loud); }, [status, loud]);
+
   const label = starting || status === 'connecting' ? 'Connecting…' : status === 'connected' ? (isSpeaking ? 'Speaking…' : 'Listening…') : 'Not connected';
 
   return (
     <View style={s.root}>
       <Text style={s.label}>{label}</Text>
       {warn ? <Text style={s.warn}>{warn}</Text> : null}
-      <PressScale onPress={() => setMuted(!isMuted)} style={s.ctrl}>
-        <Glass radius={999} strong={isMuted} style={s.btn}>
-          <Ionicons name={isMuted ? 'mic-off' : 'mic-outline'} size={26} color={isMuted ? t.rose : t.ink} />
-        </Glass>
-        <Text style={s.ctrlText}>{isMuted ? 'Muted' : 'Mute'}</Text>
-      </PressScale>
+      <View style={s.row}>
+        <PressScale onPress={() => setMuted(!isMuted)} style={s.ctrl}>
+          <Glass radius={999} strong={isMuted} style={s.btn}>
+            <Ionicons name={isMuted ? 'mic-off' : 'mic-outline'} size={26} color={isMuted ? t.rose : t.ink} />
+          </Glass>
+          <Text style={s.ctrlText}>{isMuted ? 'Muted' : 'Mute'}</Text>
+        </PressScale>
+        <PressScale onPress={() => setLoud((v) => !v)} style={s.ctrl}>
+          <Glass radius={999} strong={loud} style={s.btn}>
+            <Ionicons name={loud ? 'volume-high' : 'volume-medium-outline'} size={26} color={loud ? t.accent : t.ink} />
+          </Glass>
+          <Text style={s.ctrlText}>Speaker</Text>
+        </PressScale>
+      </View>
     </View>
   );
 }
@@ -109,6 +139,7 @@ const styles = (t: Palette) =>
     root: { alignItems: 'center', gap: 18, paddingVertical: 24 },
     label: { color: t.dim, fontSize: 16, fontWeight: '700' },
     warn: { color: t.rose, fontSize: 13, textAlign: 'center', paddingHorizontal: 24 },
+    row: { flexDirection: 'row', gap: 36 },
     ctrl: { alignItems: 'center', gap: 6 },
     btn: { width: 60, height: 60, alignItems: 'center', justifyContent: 'center' },
     ctrlText: { color: t.dim, fontSize: 12, fontWeight: '700' },
