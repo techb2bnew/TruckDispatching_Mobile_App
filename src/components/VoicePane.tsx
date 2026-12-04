@@ -66,7 +66,7 @@ async function routeAudio(loud: boolean) {
 }
 
 function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onError, onState, handle }: Props & { handle: React.ForwardedRef<VoicePaneHandle> }) {
-  const { startSession, endSession } = useConversationControls();
+  const { startSession, endSession, getInputVolume } = useConversationControls();
   const { status } = useConversationStatus();
   const { isSpeaking } = useConversationMode();
   const { isMuted, setMuted } = useConversationInput();
@@ -145,6 +145,7 @@ function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onEr
           // A server error message does not always end the call: keep the line open and only react if it really drops.
           onError: (m: string) => { console.log('[voice] error', m); setWarn(String(m)); },
           onDisconnect: (d: { reason: string; message?: string }) => {
+            console.log('[voice] disconnect', JSON.stringify(d));
             if (d.reason === 'error') onError(d.message || 'The voice call was cut off. Please try again.');
             else if (d.reason === 'agent') setWarn('The call has ended.');
           },
@@ -160,6 +161,19 @@ function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onEr
   useEffect(() => { if (status === 'connected') routeAudio(loud); }, [status, loud]);
 
   const label = starting || status === 'connecting' ? 'Connecting…' : status === 'connected' ? (isSpeaking ? 'Speaking…' : 'Listening…') : 'Not connected';
+
+  // Diagnostics: is the microphone actually feeding the call? (input volume should move when the student talks)
+  useEffect(() => {
+    if (status !== 'connected') return;
+    let n = 0;
+    const h = setInterval(() => {
+      let v: number | string = 'n/a';
+      try { v = Number(getInputVolume().toFixed(3)); } catch { /* not available */ }
+      console.log('[voice] mic', JSON.stringify({ t: ++n, inputVolume: v, muted: isMuted, loud }));
+      if (n >= 30) clearInterval(h);
+    }, 1000);
+    return () => clearInterval(h);
+  }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { onState?.({ label, warn, muted: isMuted, loud }); }, [label, warn, isMuted, loud]); // eslint-disable-line react-hooks/exhaustive-deps
 
