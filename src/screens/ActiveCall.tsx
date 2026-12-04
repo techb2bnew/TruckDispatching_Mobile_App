@@ -147,8 +147,12 @@ function Body() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     // 1. close the live voice session first (it bills by the minute), 2. the backend record (driver calls only), 3. leave.
     try { await voiceRef.current?.hangUp(); } catch (e) { console.log('[voice] end failed', e); }
-    if (type === 'DRIVER' && call && phase === 'active') { try { await endCall(call.id, 'HANGUP'); } catch { /* already ended */ } }
-    if (navigationRef.isReady() && navigationRef.canGoBack()) router.back();
+    console.log('[call] hangup', JSON.stringify({ type, callId: call?.id ?? null, phase }));
+    if (type === 'DRIVER' && call && phase !== 'ended') {
+      try { const r = await endCall(call.id, 'HANGUP'); console.log('[call] end ok', JSON.stringify(r)); } catch (e) { console.log('[call] end failed', e); }
+    }
+    // Always land on the Calls tab, so the call shows up in the history.
+    if (navigationRef.isReady()) (navigationRef.navigate as (n: string, p?: object) => void)('Tabs', { screen: 'calls' });
     else router.replace('/calls');
   };
 
