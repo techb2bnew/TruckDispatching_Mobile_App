@@ -187,7 +187,7 @@ function Body() {
 
       {FEATURES.voiceCalls && phase === 'active' && (call || type === 'BROKER') && (
         <View style={s.fill}>
-          <VoicePane driverId={type === 'DRIVER' ? driverId ?? undefined : undefined} loadId={loadId ?? undefined} backendCallId={type === 'DRIVER' ? call?.id : undefined} onError={onVoiceError} />
+          <VoicePane driverId={type === 'DRIVER' ? driverId ?? undefined : undefined} loadId={loadId ?? undefined} backendCallId={type === 'DRIVER' ? call?.id : undefined} driverOpening={type === 'DRIVER' && typeof call?.driver?.opening === 'string' ? call.driver.opening : undefined} onError={onVoiceError} />
         </View>
       )}
 

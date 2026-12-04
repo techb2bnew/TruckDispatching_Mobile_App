@@ -61,7 +61,9 @@ export function PushSetup({ signedIn }: { signedIn: boolean }) {
   // Tell the backend about this device while signed in.
   useEffect(() => {
     if (!FEATURES.push || !token || !signedIn) return;
-    registerDevice(token).catch(() => {}); // endpoint is proposed, ignore until the backend has it
+    registerDevice(token)
+      .then(() => console.log('[push] device registered with the backend'))
+      .catch((e) => console.log('[push] device registration failed:', (e as Error)?.message));
     return () => { unregisterDevice(token).catch(() => {}); };
   }, [token, signedIn]);
 

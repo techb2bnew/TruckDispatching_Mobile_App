@@ -14,6 +14,8 @@ interface Props {
   loadId?: string;
   /** Driver calls only: the id returned by POST /api/calls (or the accepted incoming call). */
   backendCallId?: string;
+  /** Driver calls: the driver's first words, from GET /api/calls/:id -> driver.opening. */
+  driverOpening?: string;
   onError: (message: string) => void;
 }
 
@@ -34,7 +36,7 @@ async function micAllowed(): Promise<boolean> {
   return (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) === PermissionsAndroid.RESULTS.GRANTED;
 }
 
-function Inner({ driverId, loadId, backendCallId, onError }: Props) {
+function Inner({ driverId, loadId, backendCallId, driverOpening, onError }: Props) {
   const [t, s] = useThemed(styles);
   const { startSession, endSession } = useConversationControls();
   const { status } = useConversationStatus();
@@ -53,8 +55,8 @@ function Inner({ driverId, loadId, backendCallId, onError }: Props) {
         const tokens = await tokenStore.get();
         if (!tokens) throw new Error('Please sign in again.');
         const [{ token }, me] = await Promise.all([getVoiceToken(driverId), getMe()]);
-        // Broker calls open with a server-written line. Driver calls need none.
-        const opening = driverId ? '' : await getVoiceOpening(me.id, loadId, tokens.accessToken);
+        // Both agents open with {{opening}}: the broker's line comes from /voice-demo/opening, the driver's from the call itself.
+        const opening = driverId ? driverOpening || 'Hey dispatch, what is going on?' : await getVoiceOpening(me.id, loadId, tokens.accessToken);
         startSession({
           conversationToken: token,
           connectionType: 'webrtc',
@@ -81,7 +83,7 @@ function Inner({ driverId, loadId, backendCallId, onError }: Props) {
       }
     })();
     return () => { endSession(); };
-  }, [driverId, loadId, backendCallId, onError, startSession, endSession]);
+  }, [driverId, loadId, backendCallId, driverOpening, onError, startSession, endSession]);
 
   const label = starting || status === 'connecting' ? 'Connecting…' : status === 'connected' ? (isSpeaking ? 'Speaking…' : 'Listening…') : 'Not connected';
 
