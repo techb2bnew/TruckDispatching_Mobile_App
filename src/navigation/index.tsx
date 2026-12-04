@@ -27,6 +27,7 @@ import MailThread from '../screens/MailThread';
 import Mails from '../screens/Mails';
 import NewChat from '../screens/NewChat';
 import Profile from '../screens/Profile';
+import MicTest from '../screens/MicTest';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator();
@@ -120,6 +121,7 @@ export function RootNavigator() {
             />
             <Stack.Screen name="Profile" component={Profile} />
             <Stack.Screen name="Inbox" component={Inbox} />
+            <Stack.Screen name="MicTest" component={MicTest} />
             <Stack.Screen name="MailThread" component={MailThread} />
             <Stack.Screen name="ChatThread" component={ChatThread} />
             <Stack.Screen name="LoadDetail" component={LoadDetail} />
