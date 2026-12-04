@@ -1,13 +1,13 @@
 import Ionicons from '@react-native-vector-icons/ionicons/static';
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
-  getBrokerSession, getDrivers, getLoadCached, getTrucks, parseTrucks,
-  type ApiLoad, type BrokerSession, type Driver, type TruckView,
+  friendlyError, getBrokerSession, getDeal, getDealOptions, getDriverMap, getRecommendation, getTrucks, parseTrucks, getLoadCached, listTracking, parseShipments, setDealTeam,
+  type ApiLoad, type BrokerSession, type DealTeam, type OptionItem,
 } from '../api';
 import { LinearGradient } from '../components/Gradient';
 import { Glass, Screen } from '../components/glass';
-import { Avatar, Header, PressScale } from '../components/ui';
+import { Header, PressScale } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
 import { money } from '../lib/format';
 import { equipmentLabel, placeLabel } from '../lib/loadFormat';
@@ -16,77 +16,105 @@ import { radius, useThemed, type Palette } from '../theme';
 
 /**
  * Pick one truck, one primary driver and an optional co-driver for a confirmed deal.
- * The backend has no assignment or validation API yet, so the checks below are only hints, done here.
+ * The server owns validation: every pick is saved with PUT /api/deals/:id/team and the
+ * checks, blockers and which units are selectable come back from GET /api/deals/:id[/options].
  */
 export default function DealAssign() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [t, s] = useThemed(styles);
-  const [deal, setDeal] = useState<BrokerSession | null>(null);
+  const [session, setSession] = useState<BrokerSession | null>(null);
   const [load, setLoad] = useState<ApiLoad | null>(null);
-  const [truckId, setTruckId] = useState<string | undefined>();
-  const [driverId, setDriverId] = useState<string | undefined>();
-  const [coId, setCoId] = useState<string | undefined>();
-  const trucks = useAsync(async () => parseTrucks(await getTrucks()), []);
-  const drivers = useAsync(() => getDrivers({ limit: 50 }), []);
+  const [saving, setSaving] = useState(false);
+  const deal = useAsync(() => getDeal(id), [id]);
+  const [slug, setSlug] = useState<string | undefined>();
+  // The options list only carries ids and checks, so names and details come from the fleet lists.
+  const [names, setNames] = useState<Record<string, { name: string; sub: string }>>({});
+  useEffect(() => {
+    Promise.all([getDriverMap().catch(() => new Map()), getTrucks().then(parseTrucks).catch(() => [])]).then(([drivers, trucks]) => {
+      const m: Record<string, { name: string; sub: string }> = {};
+      drivers.forEach((d, k) => {
+        m[k] = { name: d.name, sub: [`HOS ${Math.floor(d.remainingHosMinutes / 60)}h ${d.remainingHosMinutes % 60}m`, [d.location?.city, d.location?.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') };
+      });
+      trucks.forEach((x) => { m[x.id] = { name: x.label, sub: [x.type, x.capacityLbs ? `${x.capacityLbs.toLocaleString()} lb` : null, x.location].filter(Boolean).join(' · ') }; });
+      setNames(m);
+    });
+  }, []);
+  const options = useAsync(() => getDealOptions(id), [id]);
 
   useEffect(() => {
-    getBrokerSession(id).then((d) => { setDeal(d); return getLoadCached(d.loadId); }).then(setLoad).catch(() => {});
+    getBrokerSession(id).then((d) => { setSession(d); return getLoadCached(d.loadId); }).then(setLoad).catch(() => {});
   }, [id]);
 
-  const driver = drivers.data?.items.find((d) => d.id === driverId);
-  const truck = trucks.data?.find((x) => x.id === truckId);
+  // GET /api/deals/:id has no dispatch slug, so find the shipment by load id once the deal is committed.
+  const loadIdOfDeal = session?.loadId;
+  const committedNow = !!deal.data?.committed;
+  useEffect(() => {
+    if (!committedNow || !loadIdOfDeal) return;
+    listTracking().then(parseShipments).then((l) => setSlug(l.find((x) => x.loadId === loadIdOfDeal)?.slug)).catch(() => {});
+  }, [committedNow, loadIdOfDeal]);
 
-  const warnings = useMemo(() => {
-    const w: string[] = [];
-    const need = load?.equipment.truckType ?? load?.equipment.label;
-    if (truck?.type && need && !truck.type.toLowerCase().includes(need.toLowerCase()) && !need.toLowerCase().includes(truck.type.toLowerCase())) {
-      w.push(`Truck type ${truck.type} may not fit ${need}.`);
-    }
-    if (truck?.capacityLbs && load?.equipment.weightLbs && truck.capacityLbs < load.equipment.weightLbs) {
-      w.push(`Load weighs ${load.equipment.weightLbs.toLocaleString()} lb, truck carries ${truck.capacityLbs.toLocaleString()} lb.`);
-    }
-    if (driver && load) {
-      const need = (load.trip.tripMiles / 50) * 60; // minutes at about 50 mph
-      if (driver.remainingHosMinutes < need) w.push(`${driver.name} has ${Math.round(driver.remainingHosMinutes / 60)} h of drive time left, the trip needs about ${Math.round(need / 60)} h.`);
-    }
-    return w;
-  }, [truck, driver, load]);
+  const { reload: reloadDeal } = deal;
+  const { reload: reloadOptions } = options;
+  const team = deal.data?.team ?? {};
+  const validation = deal.data?.validation;
 
-  const ready = !!truckId && !!driverId;
-  const contact = () => {
-    if (!deal || !driverId) return;
-    router.push(`/chat/open?loadId=${encodeURIComponent(deal.loadId)}&driverId=${encodeURIComponent(driverId)}${truckId ? `&truckId=${encodeURIComponent(truckId)}` : ''}`);
+  const pick = useCallback(async (change: DealTeam) => {
+    setSaving(true);
+    try {
+      await setDealTeam(id, change);
+    } catch (e) {
+      Alert.alert('Could not update the team', friendlyError(e));
+    } finally {
+      reloadDeal();
+      reloadOptions();
+      setSaving(false);
+    }
+  }, [id, reloadDeal, reloadOptions]);
+
+  const autoPick = async () => {
+    setSaving(true);
+    try {
+      const r = await getRecommendation(id, true);
+      if (!r.found) Alert.alert('No valid team', r.reason ?? 'No truck and driver pass all checks for this load.');
+    } catch (e) {
+      Alert.alert('Could not auto-select', friendlyError(e));
+    } finally {
+      reloadDeal();
+      reloadOptions();
+      setSaving(false);
+    }
   };
 
-  const driverRow = (d: Driver, chosen: boolean, onPick: () => void, disabled?: boolean) => (
-    <PressScale key={d.id} onPress={disabled ? undefined : onPick} scale={0.98} style={disabled && s.dim}>
-      <Glass radius={16} lite strong={chosen} style={[s.item, chosen && { borderColor: t.accent }]}>
-        <Avatar name={d.name} h={d.hue} size={38} />
-        <View style={s.flex}>
-          <Text style={s.name}>{d.name}</Text>
-          <Text style={s.sub} numberOfLines={1}>
-            {[`HOS ${Math.floor(d.remainingHosMinutes / 60)}h ${d.remainingHosMinutes % 60}m`, [d.location?.city, d.location?.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}
-          </Text>
-        </View>
-        <Text style={[s.avail, { color: d.availability === 'available' ? t.green : d.availability === 'on_load' ? t.amber : t.muted }]}>{d.availability.replace('_', ' ')}</Text>
-      </Glass>
-    </PressScale>
-  );
+  const ready = !!team.truckId && !!team.driverId;
+  const committed = !!deal.data?.committed;
+  const contact = () => {
+    if (!session || !team.driverId) return;
+    router.push(`/chat/open?loadId=${encodeURIComponent(session.loadId)}&driverId=${encodeURIComponent(team.driverId)}${team.truckId ? `&truckId=${encodeURIComponent(team.truckId)}` : ''}&dealId=${encodeURIComponent(id)}`);
+  };
 
-  const truckRow = (x: TruckView) => (
-    <PressScale key={x.id} onPress={() => setTruckId(x.id)} scale={0.98}>
-      <Glass radius={16} lite strong={x.id === truckId} style={[s.item, x.id === truckId && { borderColor: t.accent }]}>
-        <Ionicons name="bus-outline" size={26} color={t.accent} />
-        <View style={s.flex}>
-          <Text style={s.name}>{x.label}</Text>
-          <Text style={s.sub} numberOfLines={1}>
-            {[x.type, x.capacityLbs ? `${x.capacityLbs.toLocaleString()} lb` : null, x.location].filter(Boolean).join(' · ')}
-          </Text>
-        </View>
-        {x.availability ? <Text style={s.avail}>{x.availability}</Text> : null}
-      </Glass>
-    </PressScale>
-  );
+  const row = (icon: 'bus-outline' | 'person-outline', o: OptionItem, chosen: boolean, onPick: () => void) => {
+    const failed = o.checks.filter((c) => c.status === 'fail' || c.status === 'warn');
+    const blocked = !o.selectable && !chosen;
+    return (
+      <PressScale key={o.id} onPress={blocked || saving ? undefined : onPick} scale={0.98} style={blocked && s.dim}>
+        <Glass radius={16} lite strong={chosen} style={[s.item, chosen && { borderColor: t.accent }]}>
+          <Ionicons name={icon} size={24} color={t.accent} />
+          <View style={s.flex}>
+            <Text style={s.name}>{names[o.id]?.name ?? o.name}</Text>
+            {names[o.id]?.sub || o.sub ? <Text style={s.sub} numberOfLines={1}>{names[o.id]?.sub ?? o.sub}</Text> : null}
+            {o.heldBy ? <Text style={s.sub}>Held by {o.heldBy}</Text> : o.tag ? <Text style={s.sub}>{o.tag}</Text> : null}
+            {failed.map((c) => <Text key={c.key} style={[s.fail, c.status === 'warn' && { color: t.amber }]} numberOfLines={2}>{c.status === 'warn' ? '!' : '✗'} {c.detail ?? c.label}</Text>)}
+          </View>
+          {chosen ? <Ionicons name="checkmark-circle" size={22} color={t.green} /> : null}
+        </Glass>
+      </PressScale>
+    );
+  };
+
+  const list = (items: OptionItem[] | undefined, icon: 'bus-outline' | 'person-outline', isChosen: (o: OptionItem) => boolean, onPick: (o: OptionItem) => void) =>
+    options.loading && !options.data ? <ActivityIndicator color={t.accent} />
+      : options.error ? <Text style={s.err}>{friendlyError(options.error)}</Text>
+      : items?.map((o) => row(icon, o, isChosen(o), () => onPick(o)));
 
   return (
     <Screen>
@@ -96,32 +124,48 @@ export default function DealAssign() {
           <Glass style={s.summary}>
             <Text style={s.sumTitle}>{placeLabel(load.trip.origin)} → {placeLabel(load.trip.destination)}</Text>
             <Text style={s.sub}>
-              {[equipmentLabel(load), load.equipment.weightLbs ? `${load.equipment.weightLbs.toLocaleString()} lb` : null, `${load.trip.tripMiles} mi`, deal?.agreedPrice ? money(deal.agreedPrice) : null].filter(Boolean).join(' · ')}
+              {[equipmentLabel(load), load.equipment.weightLbs ? `${load.equipment.weightLbs.toLocaleString()} lb` : null, `${load.trip.tripMiles} mi`, session?.agreedPrice ? money(session.agreedPrice) : null].filter(Boolean).join(' · ')}
             </Text>
           </Glass>
         )}
 
+        <PressScale onPress={saving ? undefined : autoPick} style={s.auto}>
+          <Ionicons name="sparkles-outline" size={16} color={t.accent} />
+          <Text style={s.autoText}>Auto-select best truck & driver</Text>
+        </PressScale>
+
         <Text style={s.label}>Truck</Text>
-        {trucks.loading && !trucks.data ? <ActivityIndicator color={t.accent} /> : trucks.error ? <Text style={s.err}>{trucks.error.message}</Text> : trucks.data?.map(truckRow)}
+        {list(options.data?.trucks, 'bus-outline', (o) => o.id === team.truckId, (o) => pick({ truckId: o.id === team.truckId ? null : o.id }))}
 
         <Text style={s.label}>Primary driver</Text>
-        {drivers.loading && !drivers.data ? <ActivityIndicator color={t.accent} /> : drivers.error ? <Text style={s.err}>{drivers.error.message}</Text> : drivers.data?.items.map((d) => driverRow(d, d.id === driverId, () => { setDriverId(d.id); if (coId === d.id) setCoId(undefined); }))}
+        {list(options.data?.drivers, 'person-outline', (o) => o.id === team.driverId, (o) => pick({ driverId: o.id === team.driverId ? null : o.id }))}
 
         <Text style={s.label}>Co-driver (optional)</Text>
-        {drivers.data?.items.filter((d) => d.id !== driverId).map((d) => driverRow(d, d.id === coId, () => setCoId(coId === d.id ? undefined : d.id)))}
+        {list(options.data?.drivers.filter((o) => o.id !== team.driverId), 'person-outline', (o) => o.id === team.coDriverId, (o) => pick({ coDriverId: o.id === team.coDriverId ? null : o.id }))}
 
-        {warnings.length > 0 && (
-          <Glass style={s.warn}>
-            <Text style={s.warnTitle}>Check before you offer the load</Text>
-            {warnings.map((w) => <Text key={w} style={s.warnText}>• {w}</Text>)}
+        {validation && validation.rows.length > 0 && (
+          <Glass style={[s.warn, validation.canConfirm && { borderColor: t.green }]}>
+            <Text style={[s.warnTitle, validation.canConfirm && { color: t.green }]}>Team checks · {validation.passed}/{validation.total}</Text>
+            {validation.rows.map((r) => (
+              <Text key={r.key} style={s.warnText}>{r.status === 'pass' ? '✓' : r.status === 'warn' ? '!' : r.status === 'pending' ? '…' : '✗'} {r.label}{r.detail && r.detail !== r.label ? ` · ${r.detail}` : ''}</Text>
+            ))}
+            {validation.blockers.map((b) => <Text key={b} style={[s.warnText, { color: t.rose }]}>• {b}</Text>)}
           </Glass>
         )}
 
-        <PressScale onPress={ready ? contact : undefined} style={!ready && s.dim}>
-          <LinearGradient colors={t.accentGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.btn}>
-            <Text style={s.btnText}>{ready ? 'Message driver to offer the load' : 'Choose a truck and a driver'}</Text>
-          </LinearGradient>
-        </PressScale>
+        {committed && slug ? (
+          <PressScale onPress={() => router.push(`/track/${encodeURIComponent(slug)}`)}>
+            <LinearGradient colors={t.accentGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.btn}>
+              <Text style={s.btnText}>Driver confirmed · Track shipment</Text>
+            </LinearGradient>
+          </PressScale>
+        ) : (
+          <PressScale onPress={ready ? contact : undefined} style={!ready && s.dim}>
+            <LinearGradient colors={t.accentGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.btn}>
+              <Text style={s.btnText}>{ready ? 'Message driver to offer the load' : 'Choose a truck and a driver'}</Text>
+            </LinearGradient>
+          </PressScale>
+        )}
       </ScrollView>
     </Screen>
   );
@@ -140,6 +184,9 @@ const styles = (t: Palette) =>
     sub: { color: t.muted, fontSize: 12 },
     avail: { color: t.muted, fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
     err: { color: t.rose },
+    auto: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: t.chipBorder, backgroundColor: t.chipBg },
+    autoText: { color: t.accent, fontWeight: '800', fontSize: 13 },
+    fail: { color: t.rose, fontSize: 11, marginTop: 2 },
     warn: { padding: 14, gap: 4, borderColor: t.amber },
     warnTitle: { color: t.amber, fontWeight: '900' },
     warnText: { color: t.ink, fontSize: 13 },

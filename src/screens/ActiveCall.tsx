@@ -1,11 +1,12 @@
 import Ionicons from '@react-native-vector-icons/ionicons/static';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ApiError, endCall, getCall, getDriverMap, getLoadCached, isMyTurn, listCalls, sendCallTurn, startCall,
+  ApiError, FEATURES, endCall, getCall, getDriverMap, getLoadCached, isMyTurn, listCalls, sendCallTurn, startCall,
   type ApiLoad, type CallDetail, type CallTurnResult, type CallType, type Driver, friendlyError } from '../api';
+import { VoicePane } from '../components/VoicePane';
 import { PulseRings, SystemPill, TypingBubble } from '../components/Bits';
 import { LinearGradient } from '../components/Gradient';
 import { Glass, Screen } from '../components/glass';
@@ -57,6 +58,11 @@ function Body() {
     started.current = true;
     (async () => {
       try {
+        // A voice call to a broker needs no call record: the AI server saves it. Driver calls still use /api/calls.
+        if (FEATURES.voiceCalls && !p.callId && (p.type ?? 'BROKER') === 'BROKER') {
+          setPhase('active');
+          return;
+        }
         const c = p.callId
           ? await getCall(p.callId)
           : await startCall({ type: p.type ?? 'BROKER', loadId: p.loadId, driverId: p.driverId, truckId: p.truckId });
@@ -94,6 +100,15 @@ function Body() {
   const left = call ? Math.max(0, call.maxDurationSec - elapsed) : 0;
   const shownSecs = phase === 'ended' ? call?.durationSec ?? elapsed : elapsed;
 
+  // The server hangs up at the max duration: mirror that here instead of waiting for a failing turn.
+  const timedOut = phase === 'active' && !!call && left === 0;
+  useEffect(() => {
+    if (!timedOut || !call) return;
+    setPhase('ended');
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    endCall(call.id, 'TIMEOUT').catch(() => {});
+  }, [timedOut, call]);
+
   useEffect(() => { setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 60); }, [turns.length, busy]);
 
   // ---- actions ----
@@ -120,6 +135,11 @@ function Body() {
       setBusy(false);
     }
   };
+
+  const onVoiceError = useCallback((message: string) => {
+    setError({ message, canResume: false });
+    setPhase('error');
+  }, []);
 
   const hangUp = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -165,7 +185,13 @@ function Body() {
         </View>
       )}
 
-      {(phase === 'active' || phase === 'ended') && (
+      {FEATURES.voiceCalls && phase === 'active' && (call || type === 'BROKER') && (
+        <View style={s.fill}>
+          <VoicePane driverId={type === 'DRIVER' ? driverId ?? undefined : undefined} loadId={loadId ?? undefined} backendCallId={type === 'DRIVER' ? call?.id : undefined} onError={onVoiceError} />
+        </View>
+      )}
+
+      {!FEATURES.voiceCalls && (phase === 'active' || phase === 'ended') && (
         <ScrollView ref={scroll} style={s.fill} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
           {turns.length === 0 && (
             <Text style={s.hint}>
@@ -191,20 +217,20 @@ function Body() {
         </ScrollView>
       )}
 
-      {phase === 'active' && (
+      {!FEATURES.voiceCalls && phase === 'active' && (
         <View style={s.inputRow}>
           <Glass radius={24} strong style={s.pillInput}>
             <TextInput
               value={draft}
               onChangeText={setDraft}
-              placeholder="Say something…"
+              placeholder={muted ? 'Muted: tap the mic to talk' : 'Say something…'}
               placeholderTextColor={t.muted}
               style={s.input}
               multiline
-              editable={!busy}
+              editable={!busy && !muted}
             />
           </Glass>
-          <PressScale onPress={say} style={(!draft.trim() || busy) && s.dim}>
+          <PressScale onPress={say} style={(!draft.trim() || busy || muted) && s.dim}>
             <LinearGradient colors={t.accentGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.send}>
               <Ionicons name="arrow-up" size={20} color={t.onAccent} />
             </LinearGradient>
@@ -212,7 +238,7 @@ function Body() {
         </View>
       )}
 
-      {phase === 'active' && (
+      {!FEATURES.voiceCalls && phase === 'active' && (
         <View style={s.ctrls}>
           <PressScale onPress={() => setMuted((m) => !m)} style={s.ctrl}>
             <Glass radius={999} strong={muted} style={s.ctrlBtn}><Ionicons name={muted ? 'mic-off' : 'mic-outline'} size={22} color={muted ? t.rose : t.ink} /></Glass>

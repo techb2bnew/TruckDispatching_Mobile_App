@@ -1,7 +1,7 @@
 import { request } from './client';
 import type { Call, CallDetail, CallTurnResult, CallType, StartCallBody } from './types';
 
-export const listCalls = (query: { type?: CallType; status?: 'ACTIVE' | 'ENDED'; loadId?: string; limit?: number } = {}) =>
+export const listCalls = (query: { type?: CallType; status?: 'RINGING' | 'ACTIVE' | 'ENDED' | 'MISSED'; loadId?: string; limit?: number } = {}) =>
   request<{ items: Call[]; total: number }>('GET', '/api/calls', { query: { ...query } });
 
 export const getCall = (id: string) => request<CallDetail>('GET', `/api/calls/${encodeURIComponent(id)}`);
@@ -15,6 +15,9 @@ export const sendCallTurn = (id: string, text: string) =>
 
 export const endCall = (id: string, reason: 'HANGUP' | 'TIMEOUT' | 'DEAL_CLOSED' | 'FINISHED' | 'ERROR' = 'HANGUP') =>
   request<Call>('POST', `/api/calls/${encodeURIComponent(id)}/end`, { body: { reason } });
+
+/** RINGING to ACTIVE. 409 (call-ringing / not ringing) if the ring already timed out or another call is live. */
+export const acceptCall = (id: string) => request<CallDetail>('POST', `/api/calls/${encodeURIComponent(id)}/accept`, { body: {} });
 
 export const bindCallLoad = (id: string, loadId: string) =>
   request<Call>('POST', `/api/calls/${encodeURIComponent(id)}/bind-load`, { body: { loadId } });

@@ -15,8 +15,11 @@ import Dialer from '../screens/Dialer';
 import DealAssign from '../screens/DealAssign';
 import Roster from '../screens/Roster';
 import TrackingDetail from '../screens/TrackingDetail';
-import VoiceCall from '../screens/VoiceCall';
 import LoadDetail from '../screens/LoadDetail';
+import IncomingCall from '../screens/IncomingCall';
+import { IncomingCallWatcher } from '../calls/IncomingCallWatcher';
+import { PushSetup } from '../push/PushSetup';
+import Inbox from '../screens/Inbox';
 import Loads from '../screens/Loads';
 import Login from '../screens/Login';
 import MailThread from '../screens/MailThread';
@@ -110,11 +113,12 @@ export function RootNavigator() {
               }}
             />
             <Stack.Screen
-              name="VoiceCall"
-              component={VoiceCall}
+              name="IncomingCall"
+              component={IncomingCall}
               options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }}
             />
             <Stack.Screen name="Profile" component={Profile} />
+            <Stack.Screen name="Inbox" component={Inbox} />
             <Stack.Screen name="MailThread" component={MailThread} />
             <Stack.Screen name="ChatThread" component={ChatThread} />
             <Stack.Screen name="LoadDetail" component={LoadDetail} />
@@ -123,6 +127,8 @@ export function RootNavigator() {
           </>
         )}
       </Stack.Navigator>
+      {status === 'signedIn' ? <IncomingCallWatcher /> : null}
+      <PushSetup signedIn={status === 'signedIn'} />
     </NavigationContainer>
   );
 }

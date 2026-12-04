@@ -3,7 +3,7 @@ import { ApiError } from './client';
 /** Student-friendly text for the errors every screen can hit (spec section J). */
 export function friendlyError(e: unknown): string {
   if (e instanceof ApiError) {
-    if (e.status === 429) return 'You are sending too fast. Please wait a moment before trying again.';
+    if (e.status === 429) return e.retryAfterSec ? `You are sending too fast. Please wait ${e.retryAfterSec} seconds before trying again.` : 'You are sending too fast. Please wait a moment before trying again.';
     if (e.status === 503) return 'The AI service is busy right now. Please try again in a little while.';
     if (e.code === 'NETWORK' || e.code === 'TIMEOUT') return `${e.message}`;
     return e.message;

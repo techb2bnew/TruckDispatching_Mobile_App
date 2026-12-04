@@ -1,19 +1,22 @@
 import Ionicons from '@react-native-vector-icons/ionicons/static';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { friendlyError, listMyLoads, type CallType, type Driver, type MyLoad } from '../api';
+import { friendlyError, getDriverMap, listMyLoads, type CallType, type Driver, type MyLoad } from '../api';
 import { LinearGradient } from '../components/Gradient';
 import { Glass, Screen } from '../components/glass';
 import { DriverList } from '../components/Pickers';
 import { Header, PressScale } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
+import * as Haptics from '../lib/haptics';
 import { placeLabel } from '../lib/loadFormat';
+import { callHref } from '../lib/callHref';
 import { router } from '../lib/router';
 import { radius, useThemed, type Palette } from '../theme';
 
 /** New call: a broker (about a load, or say the load on the call) or a driver (about a load). */
 export default function Dialer() {
   const [t, s] = useThemed(styles);
+  const [mode, setMode] = useState<'keypad' | 'contacts'>('keypad');
   const [type, setType] = useState<CallType>('BROKER');
   const [loadId, setLoadId] = useState<string | undefined>();
   const [driver, setDriver] = useState<Driver | undefined>();
@@ -26,16 +29,37 @@ export default function Dialer() {
 
   const call = () => {
     if (!ok) return;
-    // Both calls are real voice calls (microphone and speaker); the backend runs the driver one.
-    const q = (o: Record<string, string | undefined>) => Object.entries(o).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join('&');
     router.replace(type === 'BROKER'
-      ? `/voice?${q({ loadId })}`
-      : `/voice?${q({ loadId, driverId: driver?.id, truckId: driver?.truckId ?? undefined, driverName: driver?.name })}`);
+      ? callHref({ type, loadId })
+      : callHref({ type, loadId, driverId: driver?.id, truckId: driver?.truckId }));
   };
+
+  const modeSwitch = (
+    <Glass radius={radius.pill} lite style={s.seg}>
+      {(['keypad', 'contacts'] as const).map((k) => (
+        <Pressable key={k} onPress={() => setMode(k)} style={s.segItem}>
+          <View style={[s.segOn, mode === k && { backgroundColor: t.accent }]}>
+            <Text style={[s.segText, mode === k && { color: t.onAccent }]}>{k === 'keypad' ? 'Keypad' : 'Contacts'}</Text>
+          </View>
+        </Pressable>
+      ))}
+    </Glass>
+  );
+
+  if (mode === 'keypad') {
+    return (
+      <Screen>
+        <Header title="New call" subtitle="Dial a broker or driver number" />
+        <View style={s.modeWrap}>{modeSwitch}</View>
+        <Keypad rows={rows} />
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
       <Header title="New call" subtitle="Calls to the AI broker or driver, inside this app" />
+      <View style={s.modeWrap}>{modeSwitch}</View>
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <Glass radius={radius.pill} lite style={s.seg}>
           {(['BROKER', 'DRIVER'] as const).map((k) => (
@@ -83,6 +107,108 @@ export default function Dialer() {
   );
 }
 
+const KEYS = [['1', ''], ['2', 'ABC'], ['3', 'DEF'], ['4', 'GHI'], ['5', 'JKL'], ['6', 'MNO'], ['7', 'PQRS'], ['8', 'TUV'], ['9', 'WXYZ'], ['*', ''], ['0', '+'], ['#', '']] as const;
+const digitsOf = (v?: string | null) => (v ?? '').replace(/\D/g, '');
+const prettyNumber = (d: string) => (d.length > 6 ? `${d.slice(0, d.length - 7)}${d.length > 7 ? ' ' : ''}${d.slice(-7, -4)}-${d.slice(-4)}` : d).trim();
+
+interface Match { key: string; type: CallType; name: string; sub: string; phone: string; loadId?: string; driver?: Driver }
+
+/** Phone-style dial pad: type a number, pick the broker or driver it belongs to, press call. */
+function Keypad({ rows }: { rows: MyLoad[] }) {
+  const [t, s] = useThemed(styles);
+  const [num, setNum] = useState('');
+  const [picked, setPicked] = useState<string | undefined>();
+  const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [driverLoad, setDriverLoad] = useState<string | undefined>();
+  useEffect(() => { getDriverMap().then((m) => setDrivers([...m.values()])).catch(() => {}); }, []);
+
+  const contacts = useMemo<Match[]>(() => {
+    const out: Match[] = [];
+    const seen = new Set<string>();
+    for (const r of rows) {
+      const l = r.load;
+      const phone = l?.contact?.phone;
+      if (!l || !phone || seen.has(r.session.loadId)) continue;
+      seen.add(r.session.loadId);
+      out.push({ key: `b-${r.session.loadId}`, type: 'BROKER', name: l.company?.name ?? 'Broker', sub: `${l.referenceId} · ${r.booked ? 'Booked' : 'Negotiating'}`, phone, loadId: r.session.loadId });
+    }
+    for (const d of drivers) if (d.phone) out.push({ key: `d-${d.id}`, type: 'DRIVER', name: d.name, sub: d.id, phone: d.phone, driver: d });
+    return out;
+  }, [rows, drivers]);
+
+  const matches = useMemo(() => (num.length < 2 ? [] : contacts.filter((c) => digitsOf(c.phone).includes(num)).slice(0, 6)), [contacts, num]);
+  const sel = matches.find((m) => m.key === picked) ?? (matches.length === 1 ? matches[0] : undefined);
+  const needsLoad = sel?.type === 'DRIVER';
+  const ok = !!sel && (!needsLoad || !!driverLoad);
+
+  const press = (k: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (/\d/.test(k)) { setNum((n) => (n.length < 15 ? n + k : n)); setPicked(undefined); }
+  };
+  const back = () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setNum((n) => n.slice(0, -1)); setPicked(undefined); };
+
+  const call = () => {
+    if (!sel || !ok) return;
+    router.replace(sel.type === 'BROKER'
+      ? callHref({ type: 'BROKER', loadId: sel.loadId })
+      : callHref({ type: 'DRIVER', loadId: driverLoad, driverId: sel.driver?.id, truckId: sel.driver?.truckId }));
+  };
+
+  return (
+    <View style={s.padRoot}>
+      <View style={s.display}>
+        <Text style={s.number} numberOfLines={1} adjustsFontSizeToFit>{num ? prettyNumber(num) : ' '}</Text>
+        {num ? (
+          <Pressable onPress={back} onLongPress={() => { setNum(''); setPicked(undefined); }} hitSlop={12} style={s.backBtn}>
+            <Ionicons name="backspace-outline" size={26} color={t.muted} />
+          </Pressable>
+        ) : null}
+      </View>
+
+      <ScrollView style={s.matchBox} contentContainerStyle={s.matchContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        {num.length >= 2 && matches.length === 0 ? <Text style={s.hint}>No broker or driver with this number</Text> : null}
+        {matches.map((m) => (
+          <Pressable key={m.key} onPress={() => setPicked(m.key)} style={[s.matchRow, sel?.key === m.key && { borderColor: t.accent }]}>
+            <Ionicons name={m.type === 'BROKER' ? 'briefcase-outline' : 'person-outline'} size={18} color={t.accent} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.loadName} numberOfLines={1}>{m.name}</Text>
+              <Text style={s.loadSub} numberOfLines={1}>{m.type === 'BROKER' ? 'Broker' : 'Driver'} · {m.sub} · {m.phone}</Text>
+            </View>
+          </Pressable>
+        ))}
+        {needsLoad ? (
+          <View style={s.loadPick}>
+            <Text style={s.hint}>Which load is this driver call about?</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.loadChips}>
+              {rows.map((r) => (
+                <Pressable key={r.session.id} onPress={() => setDriverLoad(r.session.loadId)} style={[s.chip, driverLoad === r.session.loadId && { backgroundColor: t.accent, borderColor: t.accent }]}>
+                  <Text style={[s.chipText, driverLoad === r.session.loadId && { color: t.onAccent }]}>{r.load?.referenceId ?? r.session.loadId}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+      </ScrollView>
+
+      <View style={s.grid}>
+        {KEYS.map(([k, sub]) => (
+          <Pressable key={k} onPress={() => press(k)} style={({ pressed }) => [s.key, pressed && { backgroundColor: t.press }]}>
+            <Text style={s.keyNum}>{k}</Text>
+            {sub ? <Text style={s.keySub}>{sub}</Text> : null}
+          </Pressable>
+        ))}
+      </View>
+
+      <PressScale onPress={call} style={[s.padCall, !ok && s.dim]}>
+        <LinearGradient colors={['#6ee7b7', '#10b981']} style={s.callBtn}>
+          <Ionicons name="call" size={26} color="#fff" />
+          <Text style={s.callText}>Call</Text>
+        </LinearGradient>
+      </PressScale>
+    </View>
+  );
+}
+
 function LoadRow({ r, on, onPress }: { r: MyLoad; on: boolean; onPress: () => void }) {
   const [t, s] = useThemed(styles);
   const l = r.load;
@@ -117,6 +243,23 @@ const styles = (t: Palette) =>
     loadSub: { color: t.muted, fontSize: 12, marginTop: 1 },
     loadTag: { fontSize: 11, fontWeight: '800' },
     dim: { opacity: 0.35 },
+    modeWrap: { paddingHorizontal: 16, paddingTop: 6 },
+    padRoot: { flex: 1, paddingHorizontal: 20, paddingBottom: 28 },
+    display: { flexDirection: 'row', alignItems: 'center', height: 64, marginTop: 8 },
+    number: { flex: 1, color: t.ink, fontSize: 36, fontWeight: '300', textAlign: 'center', letterSpacing: 1 },
+    backBtn: { position: 'absolute', right: 0 },
+    matchBox: { height: 210, flexGrow: 0 },
+    matchContent: { gap: 8, paddingVertical: 4 },
+    matchRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 14, borderWidth: 1, borderColor: t.chipBorder, backgroundColor: t.chipBg },
+    loadPick: { gap: 6 },
+    loadChips: { gap: 8 },
+    chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: t.chipBorder, backgroundColor: t.chipBg },
+    chipText: { color: t.accent, fontWeight: '800', fontSize: 12 },
+    grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: 8 },
+    key: { width: '33.33%', height: 64, alignItems: 'center', justifyContent: 'center', borderRadius: 34 },
+    keyNum: { color: t.ink, fontSize: 30, fontWeight: '400' },
+    keySub: { color: t.muted, fontSize: 10, fontWeight: '700', letterSpacing: 2 },
+    padCall: { alignSelf: 'center', width: 180, marginTop: 8 },
     footer: { padding: 16, paddingBottom: 28 },
     callBtn: { height: 58, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)' },
     callText: { color: '#fff', fontWeight: '900', fontSize: 17 },

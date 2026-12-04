@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
 import {
-  confirmBrokerDeal, friendlyError, getBrokerSession, getCompanyBroker, getLoad, mailMessages, missingLabels, parseTopics, sendBrokerMessage,
+  FEATURES, confirmBrokerDeal, friendlyError, getBrokerSession, openRateConfirmation, getCompanyBroker, getLoad, mailMessages, missingLabels, parseTopics, sendBrokerMessage,
   type BrokerSession, type LoadBroker, type MailMessage,
 } from '../api';
 import { DayPill, SystemPill, Ticks, TypingBubble } from '../components/Bits';
@@ -83,6 +83,14 @@ function ApiMailThread({ id }: { id: string }) {
   };
 
   const confirmDeal = () => setAskDeal(true);
+
+  const viewRateConfirmation = async () => {
+    try {
+      await openRateConfirmation(id);
+    } catch (e) {
+      Alert.alert('Rate confirmation', friendlyError(e));
+    }
+  };
   const doConfirmDeal = async () => {
     if (!session) return;
     setAskDeal(false);
@@ -165,7 +173,14 @@ function ApiMailThread({ id }: { id: string }) {
           {waiting && <TypingBubble />}
 
           {session.agreementConfirmed ? (
-            <SystemPill icon="checkmark-circle" text={`Deal confirmed${session.agreedPrice ? ` · ${money(session.agreedPrice)}` : ''}`} ts={Date.now()} />
+            <>
+              <SystemPill icon="checkmark-circle" text={`Deal confirmed${session.agreedPrice ? ` · ${money(session.agreedPrice)}` : ''}`} ts={Date.now()} />
+              {FEATURES.rateConfirmation ? (
+                <PressScale onPress={viewRateConfirmation}>
+                  <Glass strong style={s.deal}><Text style={s.dealText}>View rate confirmation (PDF)</Text></Glass>
+                </PressScale>
+              ) : null}
+            </>
           ) : (
             <PressScale onPress={confirming || !session.canConfirm ? undefined : confirmDeal}>
               <Glass strong style={[s.deal, !session.canConfirm && s.dealOff]}>

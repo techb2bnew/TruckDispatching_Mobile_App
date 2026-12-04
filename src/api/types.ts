@@ -168,7 +168,7 @@ export interface Call {
   driverId?: string | null;
   truckId?: string | null;
   dispatchId?: string | null;
-  status: 'ACTIVE' | 'ENDED';
+  status: 'RINGING' | 'ACTIVE' | 'ENDED' | 'MISSED';
   loadId?: string | null;
   brokerSessionId?: string | null;
   startedAt: string;
@@ -229,6 +229,9 @@ export interface ProfileStats {
   pct?: number;
   xpIntoLevel?: number;
   xpForNextLevel?: number;
+  loadStars?: number;
+  loadsCompleted?: number;
+  loadXp?: number;
   rank?: string;
   decisions?: number;
   mistakes?: number;

@@ -2,7 +2,7 @@ import Ionicons from '@react-native-vector-icons/ionicons/static';
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { friendlyError, listMyLoads, type MyLoad } from '../api';
+import { friendlyError, listMyLoads, listTracking, parseShipments, type MyLoad, type Shipment } from '../api';
 import { Glass } from '../components/glass';
 import { TabScreen } from '../components/TabScreen';
 import { Empty, PressScale } from '../components/ui';
@@ -20,8 +20,17 @@ export default function Loads() {
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const rows = useAsync(listMyLoads, []);
-  const reload = rows.reload;
+  // Shipments are optional: if tracking fails, loads still render, just without a Track link.
+  const ships = useAsync<Shipment[]>(() => listTracking().then(parseShipments).catch(() => []), []);
+  const reloadRows = rows.reload;
+  const reloadShips = ships.reload;
+  const reload = useCallback(() => { reloadRows(); reloadShips(); }, [reloadRows, reloadShips]);
   useFocusEffect(useCallback(() => { reload(); }, [reload]));
+  const slugByLoad = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const x of ships.data ?? []) if (x.loadId) m.set(x.loadId, x.slug);
+    return m;
+  }, [ships.data]);
 
   const all = useMemo(() => rows.data ?? [], [rows.data]);
   const booked = all.filter((r) => r.booked).length;
@@ -57,6 +66,7 @@ export default function Loads() {
   const render = ({ item: r }: { item: Row }) => {
     const l = r.load;
     const color = r.booked ? t.green : t.amber;
+    const slug = r.booked ? slugByLoad.get(r.session.loadId) : undefined;
     return (
       <PressScale
         onPress={() => router.push(r.booked ? `/deal/${encodeURIComponent(r.session.id)}` : `/mail/${encodeURIComponent(r.session.id)}`)}
@@ -82,6 +92,12 @@ export default function Loads() {
               {r.session.agreedPrice ? money(r.session.agreedPrice) : r.session.listedRate ? `${money(r.session.listedRate)} listed` : ''}
             </Text>
           </View>
+          {slug ? (
+            <PressScale onPress={() => router.push(`/track/${encodeURIComponent(slug)}`)} style={s.track}>
+              <Ionicons name="navigate-outline" size={14} color={t.accent} />
+              <Text style={s.trackText}>Track shipment</Text>
+            </PressScale>
+          ) : null}
         </Glass>
       </PressScale>
     );
@@ -134,6 +150,8 @@ const styles = (t: Palette) =>
     bottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
     meta: { color: t.muted, fontSize: 12, flexShrink: 1 },
     rate: { color: t.green, fontWeight: '900', fontSize: 17 },
+    track: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: t.chipBorder, backgroundColor: t.chipBg },
+    trackText: { color: t.accent, fontWeight: '800', fontSize: 12 },
     retry: { marginTop: 14, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 999, borderWidth: 1, borderColor: t.chipBorder, backgroundColor: t.chipBg },
     retryText: { color: t.accent, fontWeight: '800' },
   });
