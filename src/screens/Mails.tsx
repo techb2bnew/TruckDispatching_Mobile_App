@@ -6,6 +6,7 @@ import { FEATURES, getCompanyBroker, lastActivity, listBrokerSessions, mailMessa
 import { TabScreen } from '../components/TabScreen';
 import { Avatar, Empty, LoadChip, PressScale } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
+import { fetchUnreadCount, usePushRefresh } from '../push/pushEvents';
 import { hueOf, timeAgo } from '../lib/format';
 import { router } from '../lib/router';
 import { useThemed, type Palette } from '../theme';
@@ -19,7 +20,10 @@ export default function Mails() {
 
   // coming back from a thread / compose: show new mails
   const { reload } = list;
-  useFocusEffect(useCallback(() => { reload(); }, [reload]));
+  const [unread, setUnread] = useState(0);
+  const refreshUnread = useCallback(() => { if (FEATURES.inbox) fetchUnreadCount().then(setUnread); }, []);
+  useFocusEffect(useCallback(() => { reload(); refreshUnread(); }, [reload, refreshUnread]));
+  usePushRefresh(['broker', 'driver_chat'], () => { reload(); refreshUnread(); });
 
   // broker name + company for each thread (cached per company in the api layer)
   const sessions = useMemo(() => list.data?.items ?? [], [list.data]);
@@ -88,7 +92,7 @@ export default function Mails() {
       headerExtra={FEATURES.inbox ? (
         <PressScale onPress={() => router.push('/inbox')} style={s.inboxBtn}>
           <Ionicons name="file-tray-outline" size={16} color={t.accent} />
-          <Text style={s.retryText}>Inbox</Text>
+          <Text style={s.retryText}>{unread > 0 ? `Inbox · ${unread > 99 ? '99+' : unread} new` : 'Inbox'}</Text>
         </PressScale>
       ) : undefined}
       action={{ icon: 'create-outline', onPress: () => router.push('/mail/compose') }}

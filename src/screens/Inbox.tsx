@@ -5,6 +5,7 @@ import { friendlyError, listInbox, markInboxRead, parseInbox, type InboxItem } f
 import { Screen } from '../components/glass';
 import { Avatar, Empty, Header, PressScale } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
+import { usePushRefresh } from '../push/pushEvents';
 import { hueOf, timeAgo } from '../lib/format';
 import { router } from '../lib/router';
 import { useThemed, type Palette } from '../theme';
@@ -16,6 +17,7 @@ export default function Inbox() {
   const [seen, setSeen] = useState<Set<string>>(new Set());
   const { reload } = list;
   useFocusEffect(useCallback(() => { reload(); }, [reload]));
+  usePushRefresh(['broker', 'driver_chat'], reload);
 
   const open = (m: InboxItem) => {
     if (!m.read && !seen.has(m.id)) {

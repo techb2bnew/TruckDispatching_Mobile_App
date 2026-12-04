@@ -1,7 +1,23 @@
-import { ApiError, tokenStore } from './client';
+import { ApiError, request, tokenStore } from './client';
 import { DEFAULT_HEADERS, REQUEST_TIMEOUT_MS, VOICE_API_BASE_URL } from './config';
 
 export interface VoiceToken { token: string; agentId: string }
+
+let cachedBase: { url: string; at: number } | null = null;
+
+/**
+ * Voice server URL. The backend keeps the current one in sync (GET /api/calls/voice-config), so a restarted
+ * tunnel needs no app change. Falls back to the URL in config if the backend does not answer or has none set.
+ */
+async function voiceBase(): Promise<string> {
+  if (cachedBase && Date.now() - cachedBase.at < 5 * 60_000) return cachedBase.url;
+  try {
+    const c = await request<{ available?: boolean; voiceServerUrl?: string }>('GET', '/api/calls/voice-config');
+    const url = c.available !== false && typeof c.voiceServerUrl === 'string' ? c.voiceServerUrl.replace(/\/+$/, '') : '';
+    if (url) { cachedBase = { url, at: Date.now() }; return url; }
+  } catch { /* use the fallback */ }
+  return VOICE_API_BASE_URL;
+}
 
 /**
  * Short-lived WebRTC conversation token for the ElevenLabs voice agent (the provider key never lives in the app).
@@ -13,7 +29,7 @@ export async function getVoiceToken(driverId?: string): Promise<VoiceToken> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const res = await fetch(`${VOICE_API_BASE_URL}/voice-demo/token${driverId ? `?driver=${encodeURIComponent(driverId)}` : ''}`, {
+    const res = await fetch(`${await voiceBase()}/voice-demo/token${driverId ? `?driver=${encodeURIComponent(driverId)}` : ''}`, {
       headers: { ...DEFAULT_HEADERS, ...(tokens ? { Authorization: `Bearer ${tokens.accessToken}` } : {}) },
       signal: ctrl.signal,
     });
@@ -30,15 +46,15 @@ export async function getVoiceToken(driverId?: string): Promise<VoiceToken> {
 
 /**
  * The broker's first words, spoken by the agent when the call connects.
- * GET /voice-demo/opening?uid=<userId>&load=<loadId>&token=<accessToken>
+ * GET /voice-demo/opening?uid=<userId>&company=<companyId>&token=<accessToken>   (or load=<loadId> for the older load-based call)
  * Returns an empty string if the server has nothing (the agent then opens by itself).
  */
-export async function getVoiceOpening(userId: string, loadId: string | undefined, accessToken: string): Promise<string> {
+export async function getVoiceOpening(userId: string, target: { loadId?: string; companyId?: string }, accessToken: string): Promise<string> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const q = `uid=${encodeURIComponent(userId)}${loadId ? `&load=${encodeURIComponent(loadId)}` : ''}&token=${encodeURIComponent(accessToken)}`;
-    const res = await fetch(`${VOICE_API_BASE_URL}/voice-demo/opening?${q}`, { headers: DEFAULT_HEADERS, signal: ctrl.signal });
+    const q = `uid=${encodeURIComponent(userId)}${target.companyId ? `&company=${encodeURIComponent(target.companyId)}` : target.loadId ? `&load=${encodeURIComponent(target.loadId)}` : ''}&token=${encodeURIComponent(accessToken)}`;
+    const res = await fetch(`${await voiceBase()}/voice-demo/opening?${q}`, { headers: DEFAULT_HEADERS, signal: ctrl.signal });
     if (!res.ok) return '';
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     const v = json.opening ?? json.text ?? json.message;

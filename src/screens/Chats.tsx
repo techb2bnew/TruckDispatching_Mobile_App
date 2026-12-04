@@ -7,6 +7,7 @@ import { threadKey, useChatThreads } from '../chat/chatStore';
 import { TabScreen } from '../components/TabScreen';
 import { Avatar, Empty, LoadChip, PressScale } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
+import { usePushRefresh } from '../push/pushEvents';
 import { hueOf, timeAgo } from '../lib/format';
 import { placeLabel } from '../lib/loadFormat';
 import { router } from '../lib/router';
@@ -32,6 +33,7 @@ export default function Chats() {
 
   const { reload } = calls;
   useFocusEffect(useCallback(() => { reload(); }, [reload]));
+  usePushRefresh(['driver_chat'], reload);
   useEffect(() => { getDriverMap().then(setDrivers).catch(() => {}); }, []);
 
   const rows = useMemo(() => {

@@ -14,6 +14,7 @@ import { TopicChecklist } from '../components/TopicChecklist';
 import { Avatar, Empty, LoadChip, PressScale } from '../components/ui';
 import { clock, hueOf, money, sameDay } from '../lib/format';
 import { router, useLocalSearchParams } from '../lib/router';
+import { usePushRefresh } from '../push/pushEvents';
 import { useThemed, type Palette } from '../theme';
 
 export default function MailThread() {
@@ -45,6 +46,7 @@ function ApiMailThread({ id }: { id: string }) {
   }, [id]);
 
   useEffect(() => { fetchSession(); }, [fetchSession]);
+  usePushRefresh(['broker'], fetchSession);
 
   // broker + load label, once the session is known
   const companyId = session?.companyId;

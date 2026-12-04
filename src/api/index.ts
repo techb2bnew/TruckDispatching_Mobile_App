@@ -21,5 +21,6 @@ export * from './inbox';
 export * from './deals';
 export * from './devices';
 export * from './voice';
+export * from './contacts';
 export * from './searches';
 export * from './settings';

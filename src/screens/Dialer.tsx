@@ -1,7 +1,7 @@
 import Ionicons from '@react-native-vector-icons/ionicons/static';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { friendlyError, getDriverMap, listMyLoads, type CallType, type Driver, type MyLoad } from '../api';
+import { friendlyError, getDriverMap, listMyLoads, lookupNumber, type CallType, type Driver, type DriverNumber, type MyLoad } from '../api';
 import { LinearGradient } from '../components/Gradient';
 import { Glass, Screen } from '../components/glass';
 import { DriverList } from '../components/Pickers';
@@ -10,12 +10,13 @@ import { useAsync } from '../hooks/useAsync';
 import * as Haptics from '../lib/haptics';
 import { placeLabel } from '../lib/loadFormat';
 import { callHref } from '../lib/callHref';
-import { router } from '../lib/router';
+import { router, useLocalSearchParams } from '../lib/router';
 import { radius, useThemed, type Palette } from '../theme';
 
 /** New call: a broker (about a load, or say the load on the call) or a driver (about a load). */
 export default function Dialer() {
   const [t, s] = useThemed(styles);
+  const params = useLocalSearchParams<{ number?: string }>();
   const [mode, setMode] = useState<'keypad' | 'contacts'>('keypad');
   const [type, setType] = useState<CallType>('BROKER');
   const [loadId, setLoadId] = useState<string | undefined>();
@@ -51,7 +52,7 @@ export default function Dialer() {
       <Screen>
         <Header title="New call" subtitle="Dial a broker or driver number" />
         <View style={s.modeWrap}>{modeSwitch}</View>
-        <Keypad rows={rows} />
+        <Keypad rows={rows} initialNumber={params.number} />
       </Screen>
     );
   }
@@ -111,16 +112,28 @@ const KEYS = [['1', ''], ['2', 'ABC'], ['3', 'DEF'], ['4', 'GHI'], ['5', 'JKL'],
 const digitsOf = (v?: string | null) => (v ?? '').replace(/\D/g, '');
 const prettyNumber = (d: string) => (d.length > 6 ? `${d.slice(0, d.length - 7)}${d.length > 7 ? ' ' : ''}${d.slice(-7, -4)}-${d.slice(-4)}` : d).trim();
 
-interface Match { key: string; type: CallType; name: string; sub: string; phone: string; loadId?: string; driver?: Driver }
+interface Match { key: string; type: CallType; name: string; sub: string; phone: string }
 
-/** Phone-style dial pad: type a number, pick the broker or driver it belongs to, press call. */
-function Keypad({ rows }: { rows: MyLoad[] }) {
+/** A full number is at least a 7-digit local number; the server decides whether anyone answers it. */
+const MIN_DIGITS = 7;
+
+/**
+ * Phone-style dial pad. Any broker or driver number works: pressing Call asks the server who owns the digits.
+ * The list under the number is only a helper (loads in progress and the roster); it is never required.
+ */
+function Keypad({ rows, initialNumber }: { rows: MyLoad[]; initialNumber?: string }) {
   const [t, s] = useThemed(styles);
-  const [num, setNum] = useState('');
-  const [picked, setPicked] = useState<string | undefined>();
+  const [num, setNum] = useState(digitsOf(initialNumber));
   const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [rosterError, setRosterError] = useState<string | undefined>();
+  const [looking, setLooking] = useState(false);
+  const [found, setFound] = useState<DriverNumber | undefined>();
   const [driverLoad, setDriverLoad] = useState<string | undefined>();
-  useEffect(() => { getDriverMap().then((m) => setDrivers([...m.values()])).catch(() => {}); }, []);
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | undefined>();
+
+  useEffect(() => {
+    getDriverMap().then((m) => setDrivers([...m.values()])).catch((e) => setRosterError(friendlyError(e)));
+  }, []);
 
   const contacts = useMemo<Match[]>(() => {
     const out: Match[] = [];
@@ -130,28 +143,51 @@ function Keypad({ rows }: { rows: MyLoad[] }) {
       const phone = l?.contact?.phone;
       if (!l || !phone || seen.has(r.session.loadId)) continue;
       seen.add(r.session.loadId);
-      out.push({ key: `b-${r.session.loadId}`, type: 'BROKER', name: l.company?.name ?? 'Broker', sub: `${l.referenceId} · ${r.booked ? 'Booked' : 'Negotiating'}`, phone, loadId: r.session.loadId });
+      out.push({ key: `b-${r.session.loadId}`, type: 'BROKER', name: l.company?.name ?? 'Broker', sub: `${l.referenceId} · ${r.booked ? 'Booked' : 'Negotiating'}`, phone });
     }
-    for (const d of drivers) if (d.phone) out.push({ key: `d-${d.id}`, type: 'DRIVER', name: d.name, sub: d.id, phone: d.phone, driver: d });
+    for (const d of drivers) if (d.phone) out.push({ key: `d-${d.id}`, type: 'DRIVER', name: d.name, sub: d.id, phone: d.phone });
     return out;
   }, [rows, drivers]);
 
   const matches = useMemo(() => (num.length < 2 ? [] : contacts.filter((c) => digitsOf(c.phone).includes(num)).slice(0, 6)), [contacts, num]);
-  const sel = matches.find((m) => m.key === picked) ?? (matches.length === 1 ? matches[0] : undefined);
-  const needsLoad = sel?.type === 'DRIVER';
-  const ok = !!sel && (!needsLoad || !!driverLoad);
+  const ok = num.length >= MIN_DIGITS && !looking;
 
+  const reset = () => { setFound(undefined); setNotice(undefined); };
   const press = (k: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (/\d/.test(k)) { setNum((n) => (n.length < 15 ? n + k : n)); setPicked(undefined); }
+    if (/\d/.test(k)) { setNum((n) => (n.length < 15 ? n + k : n)); reset(); }
   };
-  const back = () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setNum((n) => n.slice(0, -1)); setPicked(undefined); };
+  const back = () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setNum((n) => n.slice(0, -1)); reset(); };
+  const fillFrom = (m: Match) => { setNum(digitsOf(m.phone)); reset(); };
 
-  const call = () => {
-    if (!sel || !ok) return;
-    router.replace(sel.type === 'BROKER'
-      ? callHref({ type: 'BROKER', loadId: sel.loadId })
-      : callHref({ type: 'DRIVER', loadId: driverLoad, driverId: sel.driver?.id, truckId: sel.driver?.truckId }));
+  const call = async () => {
+    if (!ok) return;
+    setLooking(true);
+    setNotice(undefined);
+    try {
+      const hit = await lookupNumber(num);
+      if (!hit) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        setFound(undefined);
+        setNotice({ text: 'The number you have dialed is not in service.', error: true });
+        return;
+      }
+      if (hit.type === 'BROKER') {
+        router.replace(callHref({ type: 'BROKER', companyId: hit.companyId, dialed: num, companyName: hit.name, contactName: hit.contactName }));
+        return;
+      }
+      // Driver: the server needs to know which load the call is about.
+      setFound(hit);
+      if (!driverLoad) {
+        setNotice({ text: rows.length ? 'Which load is this driver call about? Pick one, then press Call.' : 'A driver call needs a load. Start a negotiation first.' });
+        return;
+      }
+      router.replace(callHref({ type: 'DRIVER', loadId: driverLoad, driverId: hit.driverId, truckId: hit.truckId }));
+    } catch (e) {
+      setNotice({ text: friendlyError(e), error: true });
+    } finally {
+      setLooking(false);
+    }
   };
 
   return (
@@ -159,26 +195,23 @@ function Keypad({ rows }: { rows: MyLoad[] }) {
       <View style={s.display}>
         <Text style={s.number} numberOfLines={1} adjustsFontSizeToFit>{num ? prettyNumber(num) : ' '}</Text>
         {num ? (
-          <Pressable onPress={back} onLongPress={() => { setNum(''); setPicked(undefined); }} hitSlop={12} style={s.backBtn}>
+          <Pressable onPress={back} onLongPress={() => { setNum(''); reset(); }} hitSlop={12} style={s.backBtn}>
             <Ionicons name="backspace-outline" size={26} color={t.muted} />
           </Pressable>
         ) : null}
       </View>
 
       <ScrollView style={s.matchBox} contentContainerStyle={s.matchContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        {num.length >= 2 && matches.length === 0 ? <Text style={s.hint}>No broker or driver with this number</Text> : null}
-        {matches.map((m) => (
-          <Pressable key={m.key} onPress={() => setPicked(m.key)} style={[s.matchRow, sel?.key === m.key && { borderColor: t.accent }]}>
-            <Ionicons name={m.type === 'BROKER' ? 'briefcase-outline' : 'person-outline'} size={18} color={t.accent} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.loadName} numberOfLines={1}>{m.name}</Text>
-              <Text style={s.loadSub} numberOfLines={1}>{m.type === 'BROKER' ? 'Broker' : 'Driver'} · {m.sub} · {m.phone}</Text>
+        {notice ? <Text style={[s.hint, notice.error && { color: t.rose }]}>{notice.text}</Text> : null}
+        {found ? (
+          <>
+            <View style={[s.matchRow, { borderColor: t.accent }]}>
+              <Ionicons name="person-outline" size={18} color={t.accent} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.loadName} numberOfLines={1}>{found.name}</Text>
+                <Text style={s.loadSub} numberOfLines={1}>Driver · {found.driverId} · {found.phone}</Text>
+              </View>
             </View>
-          </Pressable>
-        ))}
-        {needsLoad ? (
-          <View style={s.loadPick}>
-            <Text style={s.hint}>Which load is this driver call about?</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.loadChips}>
               {rows.map((r) => (
                 <Pressable key={r.session.id} onPress={() => setDriverLoad(r.session.loadId)} style={[s.chip, driverLoad === r.session.loadId && { backgroundColor: t.accent, borderColor: t.accent }]}>
@@ -186,8 +219,21 @@ function Keypad({ rows }: { rows: MyLoad[] }) {
                 </Pressable>
               ))}
             </ScrollView>
-          </View>
-        ) : null}
+          </>
+        ) : (
+          <>
+            {rosterError ? <Text style={[s.hint, { color: t.rose }]}>{rosterError}</Text> : null}
+            {matches.map((m) => (
+              <Pressable key={m.key} onPress={() => fillFrom(m)} style={s.matchRow}>
+                <Ionicons name={m.type === 'BROKER' ? 'briefcase-outline' : 'person-outline'} size={18} color={t.accent} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.loadName} numberOfLines={1}>{m.name}</Text>
+                  <Text style={s.loadSub} numberOfLines={1}>{m.type === 'BROKER' ? 'Broker' : 'Driver'} · {m.sub} · {m.phone}</Text>
+                </View>
+              </Pressable>
+            ))}
+          </>
+        )}
       </ScrollView>
 
       <View style={s.grid}>
@@ -201,8 +247,8 @@ function Keypad({ rows }: { rows: MyLoad[] }) {
 
       <PressScale onPress={call} style={[s.padCall, !ok && s.dim]}>
         <LinearGradient colors={['#6ee7b7', '#10b981']} style={s.callBtn}>
-          <Ionicons name="call" size={26} color="#fff" />
-          <Text style={s.callText}>Call</Text>
+          {looking ? <ActivityIndicator color="#fff" /> : <Ionicons name="call" size={26} color="#fff" />}
+          <Text style={s.callText}>{looking ? 'Calling…' : 'Call'}</Text>
         </LinearGradient>
       </PressScale>
     </View>
