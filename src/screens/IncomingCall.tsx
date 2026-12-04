@@ -1,7 +1,7 @@
 import Ionicons from '@react-native-vector-icons/ionicons/static';
 import { useEffect, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
-import { acceptCall, endCall, friendlyError, getCall, getDriverMap, getLoadCached, type ApiLoad, type Driver } from '../api';
+import { acceptCall, ApiError, endCall, friendlyError, getCall, getDriverMap, getLoadCached, type ApiLoad, type Driver } from '../api';
 import { PulseRings } from '../components/Bits';
 import { LinearGradient } from '../components/Gradient';
 import { Screen } from '../components/glass';
@@ -24,17 +24,21 @@ export default function IncomingCall() {
   useEffect(() => { if (driverId) getDriverMap().then((m) => setDriver(m.get(driverId))).catch(() => {}); }, [driverId]);
   useEffect(() => { if (loadId) getLoadCached(loadId).then(setLoad).catch(() => {}); }, [loadId]);
 
-  // If the caller gives up (or the ring times out) while this screen is open, close it.
+  // Read the call once, then count the ring down locally (no polling). Close if it already ended.
+  const [left, setLeft] = useState(RING_TIMEOUT_SEC);
   useEffect(() => {
-    const h = setInterval(() => { getCall(callId).then((c) => { if (c.status === 'ENDED' || c.status === 'MISSED') router.back(); }).catch(() => {}); }, 5000);
-    return () => clearInterval(h);
+    getCall(callId)
+      .then((c) => {
+        if (c.status === 'ENDED' || c.status === 'MISSED') router.back();
+        else if (typeof c.ringSecondsLeft === 'number') setLeft(c.ringSecondsLeft);
+      })
+      .catch(() => {});
   }, [callId]);
-
-  // Backend ring timeout is 30 s, then the call becomes MISSED. Close a little after that even if polling fails.
   useEffect(() => {
-    const h = setTimeout(() => router.back(), (RING_TIMEOUT_SEC + 3) * 1000);
+    if (left <= 0) { router.back(); return; }
+    const h = setTimeout(() => setLeft((n) => n - 1), 1000);
     return () => clearTimeout(h);
-  }, []);
+  }, [left]);
 
   const name = driver?.name ?? 'Driver';
   const [busy, setBusy] = useState(false);
@@ -46,6 +50,7 @@ export default function IncomingCall() {
       router.replace(callHref({ callId }));
     } catch (e) {
       setBusy(false);
+      if (e instanceof ApiError && e.status === 409) { router.back(); return; } // call-missed: ring already ended
       Alert.alert('Could not answer', friendlyError(e), [{ text: 'OK', onPress: () => router.back() }]);
     }
   };

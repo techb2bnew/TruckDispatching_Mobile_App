@@ -4,10 +4,10 @@ import { ApiError, FEATURES, listCalls } from '../api';
 import { navigationRef } from '../lib/router';
 
 /**
- * How often the app asks for ringing calls while it is open on screen. The real alert is the push
- * (type "call"); this is only a fallback, so it stays slow to spare the server.
+ * Slow fallback poll while the app is open. The real alert is the push (type "call"); one check also
+ * runs when the app opens or returns to the foreground.
  */
-const POLL_MS = 20_000;
+const POLL_MS = 60_000;
 
 /**
  * Foreground incoming calls (doc A8). Only while the app is open (foreground) and signed in: the timer is

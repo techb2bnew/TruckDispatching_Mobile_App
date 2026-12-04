@@ -177,6 +177,8 @@ export interface Call {
   endReason?: 'HANGUP' | 'TIMEOUT' | 'DEAL_CLOSED' | 'FINISHED' | 'ERROR' | null;
   maxDurationSec: number;
   secondsLeft?: number;
+  /** Incoming (RINGING) calls: seconds before the call is missed. */
+  ringSecondsLeft?: number;
 }
 
 export interface CallTurn {
