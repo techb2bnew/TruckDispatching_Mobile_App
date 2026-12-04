@@ -16,7 +16,7 @@ export default function LoadDetail() {
 
 function rows(l: ApiLoad): [string, string][] {
   const out: [string, string | undefined | null][] = [
-    ['ID', l.referenceId],
+    ['ID', l.id],
     ['Pickup', `${placeLabel(l.trip.origin)} · ${pickupLabel(l.trip.origin)}`],
     ['Delivery', `${placeLabel(l.trip.destination)} · ${pickupLabel(l.trip.destination)}`],
     ['Trip', `${l.trip.tripMiles} mi · ${l.trip.appointmentType}`],
@@ -62,7 +62,7 @@ function ApiLoadDetail({ id }: { id: string }) {
 
   return (
     <Screen>
-      <Header title={l.referenceId} subtitle={`${placeLabel(l.trip.origin)} → ${placeLabel(l.trip.destination)}`} />
+      <Header title={l.id} subtitle={`${placeLabel(l.trip.origin)} → ${placeLabel(l.trip.destination)}`} />
       <ScrollView contentContainerStyle={{ padding: 14, gap: 16, paddingBottom: 40 }}>
         {l.warning ? (
           <Glass style={s.warn}>

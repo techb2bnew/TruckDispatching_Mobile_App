@@ -143,7 +143,7 @@ function Keypad({ rows, initialNumber }: { rows: MyLoad[]; initialNumber?: strin
       const phone = l?.contact?.phone;
       if (!l || !phone || seen.has(r.session.loadId)) continue;
       seen.add(r.session.loadId);
-      out.push({ key: `b-${r.session.loadId}`, type: 'BROKER', name: l.company?.name ?? 'Broker', sub: `${l.referenceId} · ${r.booked ? 'Booked' : 'Negotiating'}`, phone });
+      out.push({ key: `b-${r.session.loadId}`, type: 'BROKER', name: l.company?.name ?? 'Broker', sub: `${l.id} · ${r.booked ? 'Booked' : 'Negotiating'}`, phone });
     }
     for (const d of drivers) if (d.phone) out.push({ key: `d-${d.id}`, type: 'DRIVER', name: d.name, sub: d.id, phone: d.phone });
     return out;
@@ -215,7 +215,7 @@ function Keypad({ rows, initialNumber }: { rows: MyLoad[]; initialNumber?: strin
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.loadChips}>
               {rows.map((r) => (
                 <Pressable key={r.session.id} onPress={() => setDriverLoad(r.session.loadId)} style={[s.chip, driverLoad === r.session.loadId && { backgroundColor: t.accent, borderColor: t.accent }]}>
-                  <Text style={[s.chipText, driverLoad === r.session.loadId && { color: t.onAccent }]}>{r.load?.referenceId ?? r.session.loadId}</Text>
+                  <Text style={[s.chipText, driverLoad === r.session.loadId && { color: t.onAccent }]}>{r.load?.id ?? r.session.loadId}</Text>
                 </Pressable>
               ))}
             </ScrollView>
@@ -264,7 +264,7 @@ function LoadRow({ r, on, onPress }: { r: MyLoad; on: boolean; onPress: () => vo
         <View style={{ flex: 1 }}>
           <Text style={s.loadName} numberOfLines={1}>{l?.company?.name ?? 'Broker'}</Text>
           <Text style={s.loadSub} numberOfLines={1}>
-            {[l?.referenceId ?? r.session.loadId, l ? `${placeLabel(l.trip.origin)} → ${placeLabel(l.trip.destination)}` : null].filter(Boolean).join(' · ')}
+            {[l?.id ?? r.session.loadId, l ? `${placeLabel(l.trip.origin)} → ${placeLabel(l.trip.destination)}` : null].filter(Boolean).join(' · ')}
           </Text>
         </View>
         <Text style={[s.loadTag, { color: r.booked ? t.green : t.amber }]}>{r.booked ? 'Booked' : 'Negotiating'}</Text>

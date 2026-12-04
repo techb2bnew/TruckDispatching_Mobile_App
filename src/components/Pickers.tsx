@@ -28,7 +28,7 @@ export function LoadChips({ value, onChange, optional }: { value?: string; onCha
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips} contentContainerStyle={s.chipsContent}>
       {optional ? chip('none', optional, !value, () => onChange(undefined)) : null}
-      {(loads.data?.items ?? []).map((l) => chip(l.id, l.referenceId, l.id === value, () => onChange(l.id)))}
+      {(loads.data?.items ?? []).map((l) => chip(l.id, l.id, l.id === value, () => onChange(l.id)))}
     </ScrollView>
   );
 }

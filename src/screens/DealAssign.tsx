@@ -118,7 +118,7 @@ export default function DealAssign() {
 
   return (
     <Screen>
-      <Header title="Assign truck & driver" subtitle={load?.referenceId} />
+      <Header title="Assign truck & driver" subtitle={load?.id} />
       <ScrollView contentContainerStyle={s.content}>
         {load && (
           <Glass style={s.summary}>

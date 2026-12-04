@@ -42,7 +42,7 @@ export default function Loads() {
       if (filter === 'booked' && !r.booked) return false;
       if (filter === 'negotiating' && r.booked) return false;
       if (!q) return true;
-      const text = `${r.load?.referenceId ?? ''} ${r.load?.company?.name ?? ''} ${r.session.subject} ${r.load ? `${placeLabel(r.load.trip.origin)} ${placeLabel(r.load.trip.destination)}` : ''}`;
+      const text = `${r.load?.id ?? ''} ${r.load?.company?.name ?? ''} ${r.session.subject} ${r.load ? `${placeLabel(r.load.trip.origin)} ${placeLabel(r.load.trip.destination)}` : ''}`;
       return text.toLowerCase().includes(q);
     });
   }, [all, filter, query]);
@@ -75,7 +75,7 @@ export default function Loads() {
       >
         <Glass style={s.card}>
           <View style={s.top}>
-            <Text style={s.id}>{l?.referenceId ?? r.session.loadId}</Text>
+            <Text style={s.id}>{l?.id ?? r.session.loadId}</Text>
             <View style={[s.tag, { borderColor: color }]}>
               <Text style={[s.tagText, { color }]}>{r.booked ? 'Booked' : 'In negotiation'}</Text>
             </View>

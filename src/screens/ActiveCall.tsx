@@ -170,7 +170,7 @@ function Body() {
         <Text style={s.name}>{name}</Text>
         <Text style={[s.status, phase === 'active' && { color: t.green }, phase === 'error' && { color: t.rose }]}>{status}</Text>
         {type === 'BROKER' && p.contactName ? <Text style={s.ctx}>{p.contactName}</Text> : null}
-        {loadId ? <LoadChip id={loadId} label={load?.referenceId ?? 'View load'} center /> : null}
+        {loadId ? <LoadChip id={loadId} label={load?.id ?? loadId} center /> : null}
         {load ? <Text style={s.ctx}>{placeLabel(load.trip.origin)} → {placeLabel(load.trip.destination)}</Text> : null}
       </Animated.View>
 

@@ -62,11 +62,11 @@ export default function Compose() {
               <PressScale key={l.id} onPress={() => setPicked(l.id)}>
                 {l.id === loadId ? (
                   <LinearGradient colors={[t.accentGrad[0], t.accentGrad[1]]} style={s.opt}>
-                    <Text style={[s.optText, { color: t.onAccent }]}>{l.referenceId}</Text>
+                    <Text style={[s.optText, { color: t.onAccent }]}>{l.id}</Text>
                   </LinearGradient>
                 ) : (
                   <Glass radius={radius.pill} lite style={s.opt}>
-                    <Text style={s.optText}>{l.referenceId}</Text>
+                    <Text style={s.optText}>{l.id}</Text>
                   </Glass>
                 )}
               </PressScale>

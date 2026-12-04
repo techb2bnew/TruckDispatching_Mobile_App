@@ -68,7 +68,7 @@ export default function IncomingCall() {
             <Avatar name={name} h={driver?.hue ?? hueOf(driverId ?? 'd')} size={108} />
           </PulseRings>
           <Text style={s.name}>{name}</Text>
-          {load ? <Text style={s.ctx}>{load.referenceId} · {placeLabel(load.trip.origin)} → {placeLabel(load.trip.destination)}</Text> : null}
+          {load ? <Text style={s.ctx}>{load.id} · {placeLabel(load.trip.origin)} → {placeLabel(load.trip.destination)}</Text> : null}
         </View>
         <View style={s.actions}>
           <View style={s.col}>

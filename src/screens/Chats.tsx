@@ -29,6 +29,7 @@ export default function Chats() {
   const calls = useAsync(() => listCalls({ type: 'DRIVER', limit: 50 }), []);
   const [drivers, setDrivers] = useState<Map<string, Driver>>(new Map());
   const [loads, setLoads] = useState<Record<string, ApiLoad>>({});
+  const [retry, setRetry] = useState(0); // bumped when a load failed to fetch, so its ref id is tried again
   const [q, setQ] = useState('');
 
   const { reload } = calls;
@@ -52,14 +53,14 @@ export default function Chats() {
 
   useEffect(() => {
     [...new Set(rows.map((r) => r.loadId))].filter((id) => !loads[id]).forEach((id) => {
-      getLoadCached(id).then((l) => setLoads((p) => ({ ...p, [id]: l }))).catch(() => {});
+      getLoadCached(id).then((l) => setLoads((p) => ({ ...p, [id]: l }))).catch(() => { setTimeout(() => setRetry((n) => n + 1), 4000); });
     });
-  }, [rows, loads]);
+  }, [rows, loads, retry]);
 
   const shown = useMemo(() => {
     const query = q.trim().toLowerCase();
     return rows
-      .filter((r) => !query || `${drivers.get(r.driverId)?.name ?? ''} ${loads[r.loadId]?.referenceId ?? ''} ${r.snippet}`.toLowerCase().includes(query))
+      .filter((r) => !query || `${drivers.get(r.driverId)?.name ?? ''} ${loads[r.loadId]?.id ?? ''} ${r.snippet}`.toLowerCase().includes(query))
       .sort((a, b) => b.ts - a.ts);
   }, [rows, q, drivers, loads]);
 
@@ -82,7 +83,7 @@ export default function Chats() {
           </View>
           <Text style={s.snippet} numberOfLines={2}>{r.snippet}</Text>
           <View style={s.meta}>
-            <LoadChip id={r.loadId} label={l?.referenceId ?? 'View load'} />
+            <LoadChip id={r.loadId} label={l?.id ?? r.loadId} />
             <Text style={s.company} numberOfLines={1}>
               {l ? `${placeLabel(l.trip.origin)} → ${placeLabel(l.trip.destination)}` : r.truckId ? `Truck ${r.truckId}` : ''}
             </Text>

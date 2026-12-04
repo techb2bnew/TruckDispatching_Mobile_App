@@ -20,6 +20,7 @@ export default function Calls() {
   const list = useAsync(() => listCalls({ limit: 50 }), []);
   const [drivers, setDrivers] = useState<Map<string, Driver>>(new Map());
   const [loads, setLoads] = useState<Record<string, ApiLoad>>({});
+  const [retry, setRetry] = useState(0); // bumped when a load failed to fetch, so its ref id is tried again
   const [q, setQ] = useState('');
 
   const { reload } = list;
@@ -29,9 +30,9 @@ export default function Calls() {
   const calls = useMemo(() => list.data?.items ?? [], [list.data]);
   useEffect(() => {
     [...new Set(calls.map((c) => c.loadId).filter((x): x is string => !!x))].filter((id) => !loads[id]).forEach((id) => {
-      getLoadCached(id).then((l) => setLoads((p) => ({ ...p, [id]: l }))).catch(() => {});
+      getLoadCached(id).then((l) => setLoads((p) => ({ ...p, [id]: l }))).catch(() => { setTimeout(() => setRetry((n) => n + 1), 4000); });
     });
-  }, [calls, loads]);
+  }, [calls, loads, retry]);
 
   const nameOf = useCallback((c: Call) =>
     c.type === 'DRIVER' ? drivers.get(c.driverId ?? '')?.name ?? 'Driver' : (c.loadId && loads[c.loadId]?.company?.name) || 'Broker', [drivers, loads]);
@@ -39,7 +40,7 @@ export default function Calls() {
   const rows = useMemo(() => {
     const query = q.trim().toLowerCase();
     return calls
-      .filter((c) => !query || `${nameOf(c)} ${c.loadId ? loads[c.loadId]?.referenceId ?? '' : ''}`.toLowerCase().includes(query))
+      .filter((c) => !query || `${nameOf(c)} ${c.loadId ? loads[c.loadId]?.id ?? '' : ''}`.toLowerCase().includes(query))
       .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
   }, [calls, q, nameOf, loads]);
 
@@ -66,7 +67,7 @@ export default function Calls() {
             <Text style={[s.metaText, active && { color: t.green }]}>
               {item.type === 'BROKER' ? 'Broker' : 'Driver'} · {active ? 'In progress (tap to resume)' : `${missed ? 'Missed' : END_LABEL[item.endReason ?? ''] ?? 'Ended'}${item.durationSec ? ` · ${duration(Math.min(item.durationSec, item.maxDurationSec || item.durationSec))}` : ''}`}
             </Text>
-            {item.loadId ? <LoadChip id={item.loadId} label={loads[item.loadId]?.referenceId ?? 'View load'} /> : null}
+            {item.loadId ? <LoadChip id={item.loadId} label={loads[item.loadId]?.id ?? item.loadId} /> : null}
           </View>
         </View>
       </Pressable>

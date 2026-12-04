@@ -52,7 +52,7 @@ function ApiMailThread({ id }: { id: string }) {
   const companyId = session?.companyId;
   const loadId = session?.loadId;
   useEffect(() => { if (companyId) getCompanyBroker(companyId).then(setBroker).catch(() => {}); }, [companyId]);
-  useEffect(() => { if (loadId) getLoad(loadId).then((l) => setLoadRef(l.referenceId)).catch(() => {}); }, [loadId]);
+  useEffect(() => { if (loadId) getLoad(loadId).then((l) => setLoadRef(l.id)).catch(() => {}); }, [loadId]);
 
   // Keep the thread fresh while this screen is open: faster while a reply is queued, else every 12 s.
   const waiting = !!session?.pendingReply;

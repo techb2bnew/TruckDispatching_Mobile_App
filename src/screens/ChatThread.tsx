@@ -83,7 +83,7 @@ export default function ChatThread() {
         {load && (
           <Pressable onPress={() => router.push(`/load/${load.id}`)} style={s.ctxWrap}>
             <Glass radius={16} lite style={s.ctx}>
-              <LoadChip id={load.id} label={load.referenceId} />
+              <LoadChip id={load.id} label={load.id} />
               <Text style={s.ctxText} numberOfLines={1}>
                 {placeLabel(load.trip.origin)} → {placeLabel(load.trip.destination)} · {rateLabel(load)} · {equipmentLabel(load)}
               </Text>
