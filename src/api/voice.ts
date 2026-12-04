@@ -9,7 +9,7 @@ let cachedBase: { url: string; at: number } | null = null;
  * Voice server URL. The backend keeps the current one in sync (GET /api/calls/voice-config), so a restarted
  * tunnel needs no app change. Falls back to the URL in config if the backend does not answer or has none set.
  */
-async function voiceBase(): Promise<string> {
+export async function voiceBase(): Promise<string> {
   if (cachedBase && Date.now() - cachedBase.at < 5 * 60_000) return cachedBase.url;
   try {
     const c = await request<{ available?: boolean; voiceServerUrl?: string }>('GET', '/api/calls/voice-config');
@@ -45,22 +45,47 @@ export async function getVoiceToken(driverId?: string): Promise<VoiceToken> {
 }
 
 /**
- * The broker's first words, spoken by the agent when the call connects.
+ * The broker's first words, spoken by the agent when the call connects, and that broker's own voice.
  * GET /voice-demo/opening?uid=<userId>&company=<companyId>&token=<accessToken>   (or load=<loadId> for the older load-based call)
- * Returns an empty string if the server has nothing (the agent then opens by itself).
+ * Returns empty strings if the server has nothing (the agent then opens and speaks by itself).
  */
-export async function getVoiceOpening(userId: string, target: { loadId?: string; companyId?: string }, accessToken: string): Promise<string> {
+export async function getVoiceOpening(
+  userId: string,
+  target: { loadId?: string; companyId?: string },
+  accessToken: string,
+): Promise<{ opening: string; voiceId: string }> {
+  const none = { opening: '', voiceId: '' };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
   try {
     const q = `uid=${encodeURIComponent(userId)}${target.companyId ? `&company=${encodeURIComponent(target.companyId)}` : target.loadId ? `&load=${encodeURIComponent(target.loadId)}` : ''}&token=${encodeURIComponent(accessToken)}`;
     const res = await fetch(`${await voiceBase()}/voice-demo/opening?${q}`, { headers: DEFAULT_HEADERS, signal: ctrl.signal });
-    if (!res.ok) return '';
+    if (!res.ok) return none;
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     const v = json.opening ?? json.text ?? json.message;
-    return typeof v === 'string' ? v : '';
+    return { opening: typeof v === 'string' ? v : '', voiceId: typeof json.voice_id === 'string' ? json.voice_id : '' };
   } catch {
-    return '';
+    return none;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Has the broker call reached its end (deal done or load covered)? Asked each time the agent finishes speaking.
+ * GET /voice-demo/over?cid=&uid=&company=&load=  ->  { over: boolean }. Any failure means "keep the call open".
+ */
+export async function isCallOver(a: { cid: string; uid: string; companyId?: string; loadId?: string; accessToken: string }): Promise<boolean> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8_000);
+  try {
+    const q = `cid=${encodeURIComponent(a.cid)}&uid=${encodeURIComponent(a.uid)}&company=${encodeURIComponent(a.companyId ?? '')}&load=${encodeURIComponent(a.loadId ?? '')}`;
+    const res = await fetch(`${await voiceBase()}/voice-demo/over?${q}`, { headers: { ...DEFAULT_HEADERS, Authorization: `Bearer ${a.accessToken}` }, signal: ctrl.signal });
+    if (!res.ok) return false;
+    const json = (await res.json().catch(() => ({}))) as { over?: unknown };
+    return json.over === true;
+  } catch {
+    return false;
   } finally {
     clearTimeout(timer);
   }

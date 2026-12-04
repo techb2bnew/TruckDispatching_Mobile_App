@@ -1,9 +1,10 @@
 import Ionicons from '@react-native-vector-icons/ionicons/static';
 import { ConversationProvider, useConversationControls, useConversationInput, useConversationMode, useConversationStatus } from '@elevenlabs/react-native';
-import { useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { PermissionsAndroid, Platform, StyleSheet, Text, View } from 'react-native';
 import { AudioSession } from '@livekit/react-native';
 import { friendlyError, getMe, getVoiceOpening, getVoiceToken } from '../api';
+import { isCallOver } from '../api/voice';
 import { tokenStore } from '../api/client';
 import { Glass } from './glass';
 import { PressScale } from './ui';
@@ -26,13 +27,18 @@ interface Props {
  * Live two-way voice with the AI (ElevenLabs agent over WebRTC). The microphone streams straight into the call,
  * the app does no speech-to-text or text-to-speech. Transcripts are saved by the servers.
  */
-export function VoicePane(props: Props) {
+export interface VoicePaneHandle {
+  /** Ends the live voice session and resolves once it is disconnected (gives up after 3 s). */
+  hangUp: () => Promise<void>;
+}
+
+export const VoicePane = forwardRef<VoicePaneHandle, Props>(function VoicePane(props, ref) {
   return (
     <ConversationProvider>
-      <Inner {...props} />
+      <Inner {...props} handle={ref} />
     </ConversationProvider>
   );
-}
+});
 
 async function micAllowed(): Promise<boolean> {
   if (Platform.OS !== 'android') return true; // iOS asks by itself the first time the mic opens
@@ -57,7 +63,7 @@ async function routeAudio(loud: boolean) {
   }
 }
 
-function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onError }: Props) {
+function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onError, handle }: Props & { handle: React.ForwardedRef<VoicePaneHandle> }) {
   const [t, s] = useThemed(styles);
   const { startSession, endSession } = useConversationControls();
   const { status } = useConversationStatus();
@@ -67,6 +73,43 @@ function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onEr
   const [warn, setWarn] = useState('');
   const [loud, setLoud] = useState(false);
   const started = useRef(false);
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  const endRef = useRef(endSession);
+  endRef.current = endSession;
+  const cid = useRef('');
+  const me = useRef<{ id: string; token: string } | null>(null);
+  const closing = useRef(false);
+
+  const end = async () => {
+    try {
+      await endRef.current();
+    } catch (e) {
+      console.log('[voice] end failed', e);
+    }
+  };
+  const hangUp = async () => {
+    await end();
+    const until = Date.now() + 3000;
+    while (statusRef.current !== 'disconnected' && Date.now() < until) await new Promise<void>((r) => setTimeout(r, 100));
+  };
+  useImperativeHandle(handle, () => ({ hangUp }));
+
+  // Always end the line when the pane goes away, whatever else happened (its own effect so no early return can skip it).
+  useEffect(() => () => { end(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Broker calls: when the agent stops speaking, ask the server whether the deal is done or the load is covered.
+  const isBroker = !driverId;
+  const checkOver = async () => {
+    if (!isBroker || closing.current || !me.current || !cid.current) return;
+    if (await isCallOver({ cid: cid.current, uid: me.current.id, companyId, loadId, accessToken: me.current.token })) {
+      if (closing.current) return;
+      closing.current = true;
+      await new Promise<void>((r) => setTimeout(r, 1200)); // let the broker's last line finish
+      await hangUp();
+      setWarn('The call has ended.');
+    }
+  };
 
   useEffect(() => {
     if (started.current) return;
@@ -76,22 +119,28 @@ function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onEr
         if (!(await micAllowed())) throw new Error('Microphone permission is needed to talk on the call.');
         const tokens = await tokenStore.get();
         if (!tokens) throw new Error('Please sign in again.');
-        const [{ token }, me] = await Promise.all([getVoiceToken(driverId), getMe()]);
+        const [{ token }, user] = await Promise.all([getVoiceToken(driverId), getMe()]);
+        me.current = { id: user.id, token: tokens.accessToken };
+        cid.current = `${user.id}-${Date.now()}`;
         // Both agents open with {{opening}}: the broker's line comes from /voice-demo/opening, the driver's from the call itself.
-        const opening = driverId ? driverOpening || 'Hey dispatch, what is going on?' : await getVoiceOpening(me.id, { loadId, companyId }, tokens.accessToken);
+        const broker = driverId ? null : await getVoiceOpening(user.id, { loadId, companyId }, tokens.accessToken);
+        const opening = driverId ? driverOpening || 'Hey dispatch, what is going on?' : broker?.opening ?? '';
         startSession({
           conversationToken: token,
           connectionType: 'webrtc',
           // The AI server reads these (not dynamicVariables) to save the call against the right student, load and call.
           customLlmExtraBody: {
-            user_id: me.id,
-            conversation_id: `${me.id}-${Date.now()}`,
+            user_id: user.id,
+            conversation_id: cid.current,
             token: tokens.accessToken,
             ...(companyId ? { company_id: companyId } : {}),
             ...(loadId ? { load_id: loadId } : {}),
             ...(backendCallId ? { backend_call_id: backendCallId } : {}),
           },
           dynamicVariables: opening ? { opening } : {},
+          // Each brokerage speaks in its own voice (broker calls only).
+          ...(broker?.voiceId ? { overrides: { tts: { voiceId: broker.voiceId } } } : {}),
+          onModeChange: ({ mode }: { mode: string }) => { if (mode === 'listening') checkOver(); },
           // A server error message does not always end the call: keep the line open and only react if it really drops.
           onError: (m: string) => { console.log('[voice] error', m); setWarn(String(m)); },
           onDisconnect: (d: { reason: string; message?: string }) => {
@@ -105,8 +154,7 @@ function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onEr
         setStarting(false);
       }
     })();
-    return () => { endSession(); };
-  }, [driverId, loadId, companyId, backendCallId, driverOpening, onError, startSession, endSession]);
+  }, [driverId, loadId, companyId, backendCallId, driverOpening, onError, startSession, endSession]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (status === 'connected') routeAudio(loud); }, [status, loud]);
 

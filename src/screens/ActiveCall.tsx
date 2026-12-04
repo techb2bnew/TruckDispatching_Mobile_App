@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ApiError, FEATURES, endCall, getCall, getDriverMap, getLoadCached, isMyTurn, listCalls, sendCallTurn, startCall,
   type ApiLoad, type CallDetail, type CallTurnResult, type CallType, type Driver, friendlyError } from '../api';
-import { VoicePane } from '../components/VoicePane';
+import { VoicePane, type VoicePaneHandle } from '../components/VoicePane';
 import { PulseRings, SystemPill, TypingBubble } from '../components/Bits';
 import { LinearGradient } from '../components/Gradient';
 import { Glass, Screen } from '../components/glass';
@@ -16,7 +16,7 @@ import { callHref } from '../lib/callHref';
 import { duration, hueOf, money } from '../lib/format';
 import * as Haptics from '../lib/haptics';
 import { placeLabel } from '../lib/loadFormat';
-import { router, useLocalSearchParams } from '../lib/router';
+import { navigationRef, router, useLocalSearchParams } from '../lib/router';
 import { useThemed, type Palette } from '../theme';
 
 interface Turn { id: string; mine: boolean; text: string }
@@ -49,6 +49,7 @@ function Body() {
   const [driver, setDriver] = useState<Driver | undefined>();
   const [load, setLoad] = useState<ApiLoad | undefined>();
   const scroll = useRef<ScrollViewInstance>(null);
+  const voiceRef = useRef<VoicePaneHandle>(null);
   const started = useRef(false);
   const mountedAt = useRef(Date.now());
 
@@ -143,8 +144,11 @@ function Body() {
 
   const hangUp = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (call && phase === 'active') { try { await endCall(call.id, 'HANGUP'); } catch { /* already ended */ } }
-    router.back();
+    // 1. close the live voice session first (it bills by the minute), 2. the backend record (driver calls only), 3. leave.
+    try { await voiceRef.current?.hangUp(); } catch (e) { console.log('[voice] end failed', e); }
+    if (type === 'DRIVER' && call && phase === 'active') { try { await endCall(call.id, 'HANGUP'); } catch { /* already ended */ } }
+    if (navigationRef.isReady() && navigationRef.canGoBack()) router.back();
+    else router.replace('/calls');
   };
 
   const resumeActive = async () => {
@@ -188,7 +192,7 @@ function Body() {
 
       {FEATURES.voiceCalls && phase === 'active' && (call || type === 'BROKER') && (
         <View style={s.fill}>
-          <VoicePane driverId={type === 'DRIVER' ? driverId ?? undefined : undefined} loadId={loadId ?? undefined} companyId={type === 'BROKER' ? p.companyId : undefined} backendCallId={type === 'DRIVER' ? call?.id : undefined} driverOpening={type === 'DRIVER' && typeof call?.driver?.opening === 'string' ? call.driver.opening : undefined} onError={onVoiceError} />
+          <VoicePane ref={voiceRef} driverId={type === 'DRIVER' ? driverId ?? undefined : undefined} loadId={loadId ?? undefined} companyId={type === 'BROKER' ? p.companyId : undefined} backendCallId={type === 'DRIVER' ? call?.id : undefined} driverOpening={type === 'DRIVER' && typeof call?.driver?.opening === 'string' ? call.driver.opening : undefined} onError={onVoiceError} />
         </View>
       )}
 
