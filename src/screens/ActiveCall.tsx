@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ApiError, FEATURES, endCall, getCall, getDriverMap, getLoadCached, isMyTurn, listCalls, sendCallTurn, startCall,
   type ApiLoad, type CallDetail, type CallTurnResult, type CallType, type Driver, friendlyError } from '../api';
-import { VoicePane, type VoicePaneHandle } from '../components/VoicePane';
+import { VoicePane, type VoicePaneHandle, type VoiceState } from '../components/VoicePane';
 import { PulseRings, SystemPill, TypingBubble } from '../components/Bits';
 import { LinearGradient } from '../components/Gradient';
 import { Glass, Screen } from '../components/glass';
@@ -50,6 +50,7 @@ function Body() {
   const [load, setLoad] = useState<ApiLoad | undefined>();
   const scroll = useRef<ScrollViewInstance>(null);
   const voiceRef = useRef<VoicePaneHandle>(null);
+  const [vs, setVs] = useState<VoiceState>({ label: 'Connecting…', warn: '', muted: false, loud: false });
   const started = useRef(false);
   const mountedAt = useRef(Date.now());
 
@@ -168,14 +169,26 @@ function Body() {
   return (
     <KeyboardAvoidingView style={[s.root, { paddingTop: top + 24, paddingBottom: bottom + 48 }]} behavior="padding">
       <Animated.View entering={FadeInDown.duration(400)} style={s.head}>
-        <PulseRings size={phase === 'active' || phase === 'connecting' ? 104 : 88} color={phase === 'active' ? t.green : t.accent}>
-          <Avatar name={name} h={hue} size={phase === 'active' || phase === 'connecting' ? 96 : 80} />
-        </PulseRings>
+        <View>
+          <PulseRings size={phase === 'active' || phase === 'connecting' ? 104 : 88} color={phase === 'active' ? t.green : t.accent}>
+            <Avatar name={name} h={hue} size={phase === 'active' || phase === 'connecting' ? 96 : 80} />
+          </PulseRings>
+          {phase === 'active' && <View style={s.dot} />}
+        </View>
         <Text style={s.name}>{name}</Text>
-        <Text style={[s.status, phase === 'active' && { color: t.green }, phase === 'error' && { color: t.rose }]}>{status}</Text>
+        {phase === 'active' ? (
+          <View style={s.timeRow}>
+            <Ionicons name="time-outline" size={18} color={t.dim} />
+            <Text style={s.status}>{duration(shownSecs)}</Text>
+            {call ? <Text style={s.status}>•</Text> : null}
+            {call ? <Text style={[s.status, { color: t.green, fontWeight: '800' }]}>{duration(left)} left</Text> : null}
+          </View>
+        ) : (
+          <Text style={[s.status, phase === 'error' && { color: t.rose }]}>{status}</Text>
+        )}
         {type === 'BROKER' && p.contactName ? <Text style={s.ctx}>{p.contactName}</Text> : null}
         {loadId ? <LoadChip id={loadId} label={load?.id ?? loadId} center /> : null}
-        {load ? <Text style={s.ctx}>{placeLabel(load.trip.origin)} → {placeLabel(load.trip.destination)}</Text> : null}
+        {load ? <Text style={s.ctx}>{placeLabel(load.trip.origin)} • {placeLabel(load.trip.destination)}</Text> : null}
       </Animated.View>
 
       {phase === 'connecting' && <ActivityIndicator color={t.accent} style={s.fill} />}
@@ -191,8 +204,11 @@ function Body() {
       )}
 
       {FEATURES.voiceCalls && phase === 'active' && (call || type === 'BROKER') && (
-        <View style={s.fill}>
-          <VoicePane ref={voiceRef} driverId={type === 'DRIVER' ? driverId ?? undefined : undefined} loadId={loadId ?? undefined} companyId={type === 'BROKER' ? p.companyId : undefined} backendCallId={type === 'DRIVER' ? call?.id : undefined} driverOpening={type === 'DRIVER' && typeof call?.driver?.opening === 'string' ? call.driver.opening : undefined} onError={onVoiceError} />
+        <View style={s.voice}>
+          <Glass radius={24} strong style={s.statusPill}>
+            <Text style={s.statusText}>{vs.warn || vs.label}</Text>
+          </Glass>
+          <VoicePane ref={voiceRef} onState={setVs} driverId={type === 'DRIVER' ? driverId ?? undefined : undefined} loadId={loadId ?? undefined} companyId={type === 'BROKER' ? p.companyId : undefined} backendCallId={type === 'DRIVER' ? call?.id : undefined} driverOpening={type === 'DRIVER' && typeof call?.driver?.opening === 'string' ? call.driver.opening : undefined} onError={onVoiceError} />
         </View>
       )}
 
@@ -256,15 +272,37 @@ function Body() {
         </View>
       )}
 
-      <PressScale onPress={hangUp} style={[s.endWrap, { marginBottom: bottom + 36 }]}>
-        {phase === 'active' || phase === 'connecting' ? (
-          <LinearGradient colors={['#fda4af', '#f43f5e']} style={s.end}>
-            <Ionicons name="call" size={30} color="#fff" style={s.hangIcon} />
-          </LinearGradient>
-        ) : (
-          <Glass radius={999} strong style={s.close}><Text style={s.closeText}>Close</Text></Glass>
-        )}
-      </PressScale>
+      {FEATURES.voiceCalls && phase === 'active' ? (
+        <Glass radius={48} strong style={[s.bar, { marginBottom: bottom + 8 }]}>
+          <PressScale onPress={() => voiceRef.current?.toggleSpeaker()} style={s.ctrl}>
+            <Glass radius={999} strong={vs.loud} style={s.barBtn}>
+              <Ionicons name={vs.loud ? 'volume-high' : 'volume-medium-outline'} size={26} color={vs.loud ? t.accent : t.ink} />
+            </Glass>
+            <Text style={s.barText}>Speaker</Text>
+          </PressScale>
+          <PressScale onPress={hangUp}>
+            <LinearGradient colors={['#fb7185', '#e11d48']} style={s.endBig}>
+              <Ionicons name="call" size={34} color="#fff" style={s.hangIcon} />
+            </LinearGradient>
+          </PressScale>
+          <PressScale onPress={() => voiceRef.current?.toggleMute()} style={s.ctrl}>
+            <Glass radius={999} strong={vs.muted} style={s.barBtn}>
+              <Ionicons name={vs.muted ? 'mic-off' : 'mic-outline'} size={26} color={vs.muted ? t.rose : t.ink} />
+            </Glass>
+            <Text style={s.barText}>{vs.muted ? 'Muted' : 'Mute'}</Text>
+          </PressScale>
+        </Glass>
+      ) : (
+        <PressScale onPress={hangUp} style={[s.endWrap, { marginBottom: bottom + 36 }]}>
+          {phase === 'active' || phase === 'connecting' ? (
+            <LinearGradient colors={['#fda4af', '#f43f5e']} style={s.end}>
+              <Ionicons name="call" size={30} color="#fff" style={s.hangIcon} />
+            </LinearGradient>
+          ) : (
+            <Glass radius={999} strong style={s.close}><Text style={s.closeText}>Close</Text></Glass>
+          )}
+        </PressScale>
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -279,7 +317,16 @@ const styles = (t: Palette) =>
     ctrl: { alignItems: 'center', gap: 6 },
     ctrlBtn: { width: 54, height: 54, alignItems: 'center', justifyContent: 'center' },
     ctrlText: { color: t.dim, fontSize: 12, fontWeight: '700' },
-    ctx: { color: t.muted, fontSize: 12 },
+    ctx: { color: t.muted, fontSize: 14 },
+    dot: { position: 'absolute', right: 6, bottom: 6, width: 22, height: 22, borderRadius: 11, backgroundColor: t.green, borderWidth: 4, borderColor: '#06122e' },
+    timeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    voice: { flex: 1, alignSelf: 'stretch', alignItems: 'center', gap: 26, paddingTop: 22 },
+    statusPill: { alignSelf: 'stretch', marginHorizontal: 28, height: 66, alignItems: 'center', justifyContent: 'center' },
+    statusText: { color: t.ink, fontSize: 22, fontWeight: '700' },
+    bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 30, paddingHorizontal: 26, paddingVertical: 14, alignSelf: 'center' },
+    barBtn: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
+    barText: { color: t.ink, fontSize: 13, fontWeight: '700' },
+    endBig: { width: 84, height: 84, borderRadius: 42, alignItems: 'center', justifyContent: 'center' },
     fill: { flex: 1, alignSelf: 'stretch' },
     scroll: { padding: 14, gap: 8 },
     hint: { color: t.muted, textAlign: 'center', marginTop: 14, paddingHorizontal: 24 },

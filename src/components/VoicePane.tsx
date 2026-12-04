@@ -1,14 +1,10 @@
-import Ionicons from '@react-native-vector-icons/ionicons/static';
 import { ConversationProvider, useConversationControls, useConversationInput, useConversationMode, useConversationStatus } from '@elevenlabs/react-native';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { PermissionsAndroid, Platform, StyleSheet, Text, View } from 'react-native';
+import { PermissionsAndroid, Platform } from 'react-native';
 import { AudioSession } from '@livekit/react-native';
 import { friendlyError, getMe, getVoiceOpening, getVoiceToken } from '../api';
 import { isCallOver } from '../api/voice';
 import { tokenStore } from '../api/client';
-import { Glass } from './glass';
-import { PressScale } from './ui';
-import { useThemed, type Palette } from '../theme';
 
 interface Props {
   /** Driver id for a driver call; leave empty for a broker call. */
@@ -21,6 +17,7 @@ interface Props {
   /** Driver calls: the driver's first words, from GET /api/calls/:id -> driver.opening. */
   driverOpening?: string;
   onError: (message: string) => void;
+  onState?: (s: VoiceState) => void;
 }
 
 /**
@@ -30,7 +27,12 @@ interface Props {
 export interface VoicePaneHandle {
   /** Ends the live voice session and resolves once it is disconnected (gives up after 3 s). */
   hangUp: () => Promise<void>;
+  toggleMute: () => void;
+  toggleSpeaker: () => void;
 }
+
+/** What the call screen shows around the pane: the status line and the mute / speaker state. */
+export interface VoiceState { label: string; warn: string; muted: boolean; loud: boolean }
 
 export const VoicePane = forwardRef<VoicePaneHandle, Props>(function VoicePane(props, ref) {
   return (
@@ -63,8 +65,7 @@ async function routeAudio(loud: boolean) {
   }
 }
 
-function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onError, handle }: Props & { handle: React.ForwardedRef<VoicePaneHandle> }) {
-  const [t, s] = useThemed(styles);
+function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onError, onState, handle }: Props & { handle: React.ForwardedRef<VoicePaneHandle> }) {
   const { startSession, endSession } = useConversationControls();
   const { status } = useConversationStatus();
   const { isSpeaking } = useConversationMode();
@@ -93,7 +94,7 @@ function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onEr
     const until = Date.now() + 3000;
     while (statusRef.current !== 'disconnected' && Date.now() < until) await new Promise<void>((r) => setTimeout(r, 100));
   };
-  useImperativeHandle(handle, () => ({ hangUp }));
+  useImperativeHandle(handle, () => ({ hangUp, toggleMute: () => setMuted(!isMuted), toggleSpeaker: () => setLoud((v) => !v) }));
 
   // Always end the line when the pane goes away, whatever else happened (its own effect so no early return can skip it).
   useEffect(() => () => { end(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -160,35 +161,8 @@ function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onEr
 
   const label = starting || status === 'connecting' ? 'Connecting…' : status === 'connected' ? (isSpeaking ? 'Speaking…' : 'Listening…') : 'Not connected';
 
-  return (
-    <View style={s.root}>
-      <Text style={s.label}>{label}</Text>
-      {warn ? <Text style={s.warn}>{warn}</Text> : null}
-      <View style={s.row}>
-        <PressScale onPress={() => setMuted(!isMuted)} style={s.ctrl}>
-          <Glass radius={999} strong={isMuted} style={s.btn}>
-            <Ionicons name={isMuted ? 'mic-off' : 'mic-outline'} size={26} color={isMuted ? t.rose : t.ink} />
-          </Glass>
-          <Text style={s.ctrlText}>{isMuted ? 'Muted' : 'Mute'}</Text>
-        </PressScale>
-        <PressScale onPress={() => setLoud((v) => !v)} style={s.ctrl}>
-          <Glass radius={999} strong={loud} style={s.btn}>
-            <Ionicons name={loud ? 'volume-high' : 'volume-medium-outline'} size={26} color={loud ? t.accent : t.ink} />
-          </Glass>
-          <Text style={s.ctrlText}>Speaker</Text>
-        </PressScale>
-      </View>
-    </View>
-  );
-}
+  useEffect(() => { onState?.({ label, warn, muted: isMuted, loud }); }, [label, warn, isMuted, loud]); // eslint-disable-line react-hooks/exhaustive-deps
 
-const styles = (t: Palette) =>
-  StyleSheet.create({
-    root: { alignItems: 'center', gap: 18, paddingVertical: 24 },
-    label: { color: t.dim, fontSize: 16, fontWeight: '700' },
-    warn: { color: t.rose, fontSize: 13, textAlign: 'center', paddingHorizontal: 24 },
-    row: { flexDirection: 'row', gap: 36 },
-    ctrl: { alignItems: 'center', gap: 6 },
-    btn: { width: 60, height: 60, alignItems: 'center', justifyContent: 'center' },
-    ctrlText: { color: t.dim, fontSize: 12, fontWeight: '700' },
-  });
+  // No UI of its own: the call screen draws the status, mute and speaker buttons.
+  return null;
+}
