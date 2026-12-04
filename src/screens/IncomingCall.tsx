@@ -26,7 +26,7 @@ export default function IncomingCall() {
 
   // If the caller gives up (or the ring times out) while this screen is open, close it.
   useEffect(() => {
-    const h = setInterval(() => { getCall(callId).then((c) => { if (c.status === 'ENDED' || c.status === 'MISSED') router.back(); }).catch(() => {}); }, 3000);
+    const h = setInterval(() => { getCall(callId).then((c) => { if (c.status === 'ENDED' || c.status === 'MISSED') router.back(); }).catch(() => {}); }, 5000);
     return () => clearInterval(h);
   }, [callId]);
 
