@@ -19,7 +19,6 @@ import { Glass, Screen } from '../components/glass';
 import { Avatar, Header, PressScale, ThemeToggle } from '../components/ui';
 import { useAsync } from '../hooks/useAsync';
 import { hueOf } from '../lib/format';
-import { router } from '../lib/router';
 import { radius, toggleTheme, useThemed, type Palette } from '../theme';
 
 export default function Profile() {
@@ -370,14 +369,6 @@ export default function Profile() {
               </PressScale>
             </View>
           )}
-
-          {/* TEMPORARY: microphone debug screen */}
-          <PressScale onPress={() => router.push('/mictest')} scale={0.98}>
-            <Glass strong style={s.action}>
-              <Ionicons name="mic-outline" size={20} color={t.accent} />
-              <Text style={s.actionText}>Microphone test (debug)</Text>
-            </Glass>
-          </PressScale>
 
           <PressScale onPress={() => setAskSignOut(true)} scale={0.98}>
             <Glass strong style={[s.action, s.danger]}>
