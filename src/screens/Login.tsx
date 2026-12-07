@@ -50,7 +50,7 @@ export default function Login() {
         >
           <View style={s.brand}>
             <Logo size={64} />
-            <Text style={s.title}>TD Dispatcher</Text>
+            <Text style={s.title}>B2B Logistics</Text>
             <Text style={s.subtitle}>Sign in to start your training</Text>
           </View>
 

@@ -1,4 +1,4 @@
-# TD Dispatcher (mobile)
+# B2B Logistics (mobile)
 
 React Native app for the **Truck Dispatcher Training** platform. The student plays a freight dispatcher:
 negotiate with an AI broker (email or call), confirm the deal, pick a truck and driver, offer the load to the

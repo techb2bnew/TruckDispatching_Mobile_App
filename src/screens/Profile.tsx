@@ -392,7 +392,7 @@ export default function Profile() {
         visible={askSignOut}
         icon="log-out-outline"
         title="Sign out?"
-        message="You will need to sign in again to use TD Dispatcher."
+        message="You will need to sign in again to use B2B Logistics."
         confirmLabel="Sign out"
         destructive
         onCancel={() => setAskSignOut(false)}

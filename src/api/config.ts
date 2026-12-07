@@ -2,8 +2,8 @@
  * API base URL. Dev and production use the same server, so there is one constant.
  * On a phone `localhost` does not work: to test against a local backend, use your laptop's LAN IP here.
  */
-// export const API_BASE_URL = 'https://truckdispatchbackend.b2bcampus.com';
-export const API_BASE_URL = 'https://syrup-stubbly-eldest.ngrok-free.dev';
+export const API_BASE_URL = 'https://truckdispatchbackend.b2bcampus.com';
+// export const API_BASE_URL = 'https://syrup-stubbly-eldest.ngrok-free.dev';
 
 
 export const REQUEST_TIMEOUT_MS = 20_000;
