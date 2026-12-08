@@ -31,9 +31,3 @@ export const FEATURES = {
   /** Real two-way voice on calls (ElevenLabs via WebRTC). Turn on after the voice server host is confirmed. */
   voiceCalls: true,
 };
-
-/**
- * Voice calls run on the AI voice server (ElevenLabs agent, WebRTC). Its host is separate from the backend API (dev ngrok URL, may change on restart;
- * GET /api/calls/voice-config on the main API returns the current one).
- */
-export const VOICE_API_BASE_URL = 'https://customer-galore-monogram.ngrok-free.dev';

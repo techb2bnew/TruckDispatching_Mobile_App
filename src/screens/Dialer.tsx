@@ -39,9 +39,13 @@ export default function Dialer() {
     <Glass radius={radius.pill} lite style={s.seg}>
       {(['keypad', 'contacts'] as const).map((k) => (
         <Pressable key={k} onPress={() => setMode(k)} style={s.segItem}>
-          <View style={[s.segOn, mode === k && { backgroundColor: t.accent }]}>
-            <Text style={[s.segText, mode === k && { color: t.onAccent }]}>{k === 'keypad' ? 'Keypad' : 'Contacts'}</Text>
-          </View>
+          {mode === k ? (
+            <LinearGradient colors={[t.accentGrad[0], t.accentGrad[1]]} style={s.segOn}>
+              <Text style={[s.segText, { color: t.onAccent }]}>{k === 'keypad' ? 'Keypad' : 'Contacts'}</Text>
+            </LinearGradient>
+          ) : (
+            <View style={s.segOn}><Text style={s.segText}>{k === 'keypad' ? 'Keypad' : 'Contacts'}</Text></View>
+          )}
         </Pressable>
       ))}
     </Glass>

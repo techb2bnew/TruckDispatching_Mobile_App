@@ -1,5 +1,5 @@
 import { ApiError, request, tokenStore } from './client';
-import { DEFAULT_HEADERS, REQUEST_TIMEOUT_MS, VOICE_API_BASE_URL } from './config';
+import { API_BASE_URL, DEFAULT_HEADERS, REQUEST_TIMEOUT_MS } from './config';
 
 export interface VoiceToken { token: string; agentId: string }
 
@@ -7,7 +7,7 @@ let cachedBase: { url: string; at: number } | null = null;
 
 /**
  * Voice server URL. The backend keeps the current one in sync (GET /api/calls/voice-config), so a restarted
- * tunnel needs no app change. Falls back to the URL in config if the backend does not answer or has none set.
+ * tunnel needs no app change. Falls back to the main API host if the backend does not answer or has none set.
  */
 export async function voiceBase(): Promise<string> {
   if (cachedBase && Date.now() - cachedBase.at < 5 * 60_000) return cachedBase.url;
@@ -16,7 +16,7 @@ export async function voiceBase(): Promise<string> {
     const url = c.available !== false && typeof c.voiceServerUrl === 'string' ? c.voiceServerUrl.replace(/\/+$/, '') : '';
     if (url) { cachedBase = { url, at: Date.now() }; return url; }
   } catch { /* use the fallback */ }
-  return VOICE_API_BASE_URL;
+  return API_BASE_URL;
 }
 
 /**
