@@ -19,7 +19,7 @@ import LoadDetail from '../screens/LoadDetail';
 import IncomingCall from '../screens/IncomingCall';
 import { IncomingCallWatcher } from '../calls/IncomingCallWatcher';
 import { PushSetup } from '../push/PushSetup';
-import { InAppBanner } from '../push/inAppBanner';
+import { DriverAlertPopup, InAppBanner } from '../push/inAppBanner';
 import Inbox from '../screens/Inbox';
 import Loads from '../screens/Loads';
 import Login from '../screens/Login';
@@ -131,6 +131,7 @@ export function RootNavigator() {
       {status === 'signedIn' ? <IncomingCallWatcher /> : null}
       <PushSetup signedIn={status === 'signedIn'} />
       {status === 'signedIn' ? <InAppBanner /> : null}
+      {status === 'signedIn' ? <DriverAlertPopup /> : null}
     </NavigationContainer>
   );
 }

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PermissionsAndroid, Platform } from 'react-native';
 import { FEATURES, registerDevice, unregisterDevice } from '../api';
 import { navigationRef } from '../lib/router';
-import { openPush, showPushBanner, type PushKind } from './inAppBanner';
+import { openPush, showDriverAlert, showPushBanner, type PushKind } from './inAppBanner';
 import { emitPush } from './pushEvents';
 
 type Msg = FirebaseMessagingTypes.RemoteMessage;
@@ -72,7 +72,11 @@ export function PushSetup({ signedIn }: { signedIn: boolean }) {
           const d = (m.data ?? {}) as Record<string, string | undefined>;
           if (!signedInRef.current) return;
           if (d.type === 'call') route(m);
-          else if (d.type === 'broker' || d.type === 'driver_chat' || d.type === 'tracking') {
+          else if (d.type === 'driver_chat' && d.alert) {
+            // a delay / new ETA from the driver: a popup that waits to be closed
+            showDriverAlert(d, m.notification?.title, m.notification?.body);
+            emitPush(d.type, d);
+          } else if (d.type === 'broker' || d.type === 'driver_chat' || d.type === 'tracking') {
             showPushBanner(d.type as PushKind, d, m.notification?.title, m.notification?.body);
             emitPush(d.type, d); // open screens refresh their data
           }

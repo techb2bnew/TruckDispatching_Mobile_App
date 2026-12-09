@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PressScale } from '../components/ui';
 import * as Haptics from '../lib/haptics';
 import { navigationRef } from '../lib/router';
@@ -34,6 +35,41 @@ export function openPush(kind: string | undefined, d: Record<string, string | un
   if (kind === 'call' && d.callId) navigationRef.navigate('IncomingCall', { callId: d.callId, driverId: d.driverId, loadId: d.loadId });
   else if (kind === 'broker' && d.sessionId) navigationRef.navigate('MailThread', { id: d.sessionId });
   else if ((kind === 'tracking' || kind === 'driver_chat') && d.slug) navigationRef.navigate('TrackingDetail', { slug: d.slug });
+}
+
+// ---------------------------------------------------------------- driver alert popup
+// A delay or a new ETA from the driver (push `driver_chat` with `alert`) is something the dispatcher must act on (tell the broker,
+// re-plan), so it is a popup that stays until it is closed, not a banner that slides away.
+interface AlertData { id: number; title: string; body: string; data: Record<string, string | undefined> }
+let alertListener: ((a: AlertData) => void) | null = null;
+
+/** Shows the driver-alert popup for a push that arrived while the app is open. */
+export function showDriverAlert(data: Record<string, string | undefined>, title?: string, body?: string) {
+  alertListener?.({ id: nextId++, data, title: title || 'Driver alert', body: data.text || body || 'Your driver reported a change on the trip' });
+}
+
+export function DriverAlertPopup() {
+  const [alert, setAlert] = useState<AlertData | null>(null);
+  useEffect(() => {
+    alertListener = (a) => {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      setAlert(a);
+    };
+    return () => { alertListener = null; };
+  }, []);
+  const close = () => setAlert(null);
+  return (
+    <ConfirmDialog
+      visible={!!alert}
+      icon="warning-outline"
+      title={alert?.title ?? ''}
+      message={alert?.body}
+      confirmLabel="View shipment"
+      cancelLabel="Close"
+      onCancel={close}
+      onConfirm={() => { const a = alert; close(); if (a) openPush('driver_chat', a.data); }}
+    />
+  );
 }
 
 const SHOW_MS = 5000;

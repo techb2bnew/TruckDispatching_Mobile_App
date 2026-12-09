@@ -4,7 +4,8 @@ import { parseTopics, type Topics } from './topics';
 /** Where a driver conversation lives: a load + driver pair (before dispatch) or a dispatch slug (tracking). */
 export type DriverChatKey = { loadId: string; driverId: string } | { dispatchSlug: string };
 
-export interface DriverMessage { id: string; from: 'me' | 'driver'; body: string; ts: number }
+/** `alert`: the driver reported something that changes the trip (a delay, a new ETA, a breakdown, a stop: kind INCIDENT). */
+export interface DriverMessage { id: string; from: 'me' | 'driver'; body: string; ts: number; alert?: boolean }
 
 export interface DriverConversation {
   messages: DriverMessage[];
@@ -51,6 +52,7 @@ export function parseDriverChat(raw: Record<string, unknown>, driverId?: string)
         from: m.sender === 'DISPATCHER' ? ('me' as const) : ('driver' as const),
         body: typeof m.body === 'string' ? m.body : '',
         ts: Date.parse(String(m.createdAt)) || 0,
+        alert: m.kind === 'INCIDENT',
       }))
       .filter((m) => m.body),
     canAssign,
