@@ -145,11 +145,18 @@ function Body() {
 
   const hangUp = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    // 1. close the live voice session first (it bills by the minute), 2. the backend record (driver calls only), 3. leave.
+    // 1. close the live voice session first (it bills by the minute), 2. the backend record (driver and broker voice calls), 3. leave.
     try { await voiceRef.current?.hangUp(); } catch (e) { console.log('[voice] end failed', e); }
     console.log('[call] hangup', JSON.stringify({ type, callId: call?.id ?? null, phase }));
     if (type === 'DRIVER' && call && phase !== 'ended') {
       try { const r = await endCall(call.id, 'HANGUP'); console.log('[call] end ok', JSON.stringify(r)); } catch (e) { console.log('[call] end failed', e); }
+    } else if (type === 'BROKER' && FEATURES.voiceCalls && phase !== 'ended') {
+      // A broker voice call's record is created by the AI server, so the app has no id for it:
+      // end the live one, or the Calls tab keeps showing it as "In progress".
+      try {
+        const id = call?.id ?? (await listCalls({ status: 'ACTIVE', limit: 5 })).items.find((c) => c.type === 'BROKER')?.id;
+        if (id) await endCall(id, 'HANGUP');
+      } catch (e) { console.log('[call] broker end failed', e); }
     }
     // Always land on the Calls tab, so the call shows up in the history.
     if (navigationRef.isReady()) (navigationRef.navigate as (n: string, p?: object) => void)('Tabs', { screen: 'calls' });
