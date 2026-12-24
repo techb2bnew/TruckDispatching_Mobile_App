@@ -89,7 +89,13 @@ export default function Loads() {
           <View style={s.bottom}>
             <Text style={s.meta} numberOfLines={1}>{l?.company?.name ?? r.session.subject}</Text>
             <Text style={s.rate}>
-              {r.session.agreedPrice ? money(r.session.agreedPrice) : r.session.listedRate ? `${money(r.session.listedRate)} listed` : ''}
+              {r.session.agreedPrice
+                ? money(r.session.agreedPrice)
+                : r.session.listedRate
+                  ? `${money(r.session.listedRate)} posted`
+                  : r.session.brokerFirstQuote
+                    ? `${money(r.session.brokerFirstQuote)} quoted`
+                    : 'Call for rate'}
             </Text>
           </View>
           {slug ? (

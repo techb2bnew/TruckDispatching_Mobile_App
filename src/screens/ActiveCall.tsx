@@ -33,7 +33,7 @@ export default function ActiveCall() {
 }
 
 function Body() {
-  const p = useLocalSearchParams<{ callId?: string; type?: CallType; loadId?: string; driverId?: string; truckId?: string; companyId?: string; dialed?: string; companyName?: string; contactName?: string }>();
+  const p = useLocalSearchParams<{ callId?: string; type?: CallType; loadId?: string; driverId?: string; truckId?: string; dispatchSlug?: string; companyId?: string; dialed?: string; companyName?: string; contactName?: string }>();
   const [t, s] = useThemed(styles);
   const { top, bottom } = useSafeAreaInsets();
   const [call, setCall] = useState<CallDetail | null>(null);
@@ -67,7 +67,7 @@ function Body() {
         }
         const c = p.callId
           ? await getCall(p.callId)
-          : await startCall({ type: p.type ?? 'BROKER', loadId: p.loadId, driverId: p.driverId, truckId: p.truckId });
+          : await startCall({ type: p.type ?? 'BROKER', loadId: p.loadId, driverId: p.driverId, truckId: p.truckId, dispatchSlug: p.dispatchSlug });
         setCall(c);
         setTurns((c.turns ?? []).filter((x) => x.text).map((x, i) => ({ id: x.id ?? `t${i}`, mine: isMyTurn(x.role), text: x.text })));
         setPhase(c.status === 'ENDED' ? 'ended' : 'active');
@@ -79,7 +79,7 @@ function Body() {
         setPhase('error');
       }
     })();
-  }, [p.callId, p.type, p.loadId, p.driverId, p.truckId]);
+  }, [p.callId, p.type, p.loadId, p.driverId, p.truckId, p.dispatchSlug]);
 
   // ---- who / which load ----
   const loadId = result.loadId ?? call?.loadId ?? p.loadId;

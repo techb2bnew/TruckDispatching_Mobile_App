@@ -112,7 +112,11 @@ export interface BrokerSession {
   subject: string;
   state: string;
   agreedPrice: number | null;
-  listedRate: number;
+  /** The posted rate: null for a load posted without one ("call for rate"). Same value as postedRate. */
+  listedRate: number | null;
+  postedRate?: number | null;
+  /** The broker's first price on this thread: on a "call for rate" load, what the dispatcher got out of the broker. */
+  brokerFirstQuote?: number | null;
   summary: string | null;
   version: number;
   dealReady: boolean;
