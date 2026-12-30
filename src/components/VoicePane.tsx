@@ -47,6 +47,9 @@ async function micAllowed(): Promise<boolean> {
   return (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) === PermissionsAndroid.RESULTS.GRANTED;
 }
 
+/** How long the broker has to stay quiet before a finished call is cut. A pause between two sentences is much shorter. */
+const QUIET_BEFORE_HANGUP_MS = 2500;
+
 /** The library starts every call on the loudspeaker; calls here start on the ear speaker and the button switches. */
 async function routeAudio(loud: boolean) {
   try {
@@ -81,6 +84,9 @@ function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onEr
   const cid = useRef('');
   const me = useRef<{ id: string; token: string } | null>(null);
   const closing = useRef(false);
+  const speaking = useRef(false);
+  const muteRef = useRef(setMuted);
+  muteRef.current = setMuted;
 
   const end = async () => {
     try {
@@ -99,6 +105,15 @@ function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onEr
   // Always end the line when the pane goes away, whatever else happened (its own effect so no early return can skip it).
   useEffect(() => () => { end(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Resolves once the broker has finished: no speech for a while in a row (or the line is already gone). */
+  const brokerDone = async () => {
+    let quietSince = Date.now();
+    while (statusRef.current === 'connected' && Date.now() - quietSince < QUIET_BEFORE_HANGUP_MS) {
+      await new Promise<void>((r) => setTimeout(r, 200));
+      if (speaking.current) quietSince = Date.now();
+    }
+  };
+
   // Broker calls: when the agent stops speaking, ask the server whether the deal is done or the load is covered.
   const isBroker = !driverId;
   const checkOver = async () => {
@@ -106,7 +121,8 @@ function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onEr
     if (await isCallOver({ cid: cid.current, uid: me.current.id, companyId, loadId, accessToken: me.current.token })) {
       if (closing.current) return;
       closing.current = true;
-      await new Promise<void>((r) => setTimeout(r, 1200)); // let the broker's last line finish
+      muteRef.current(true); // nothing more to say: a "thanks" now would cut the broker off or start another line
+      await brokerDone();
       await hangUp();
       setWarn('The call has ended.');
     }
@@ -141,7 +157,7 @@ function Inner({ driverId, loadId, companyId, backendCallId, driverOpening, onEr
           dynamicVariables: opening ? { opening } : {},
           // Each brokerage speaks in its own voice (broker calls only).
           ...(broker?.voiceId ? { overrides: { tts: { voiceId: broker.voiceId } } } : {}),
-          onModeChange: ({ mode }: { mode: string }) => { if (mode === 'listening') checkOver(); },
+          onModeChange: ({ mode }: { mode: string }) => { speaking.current = mode === 'speaking'; if (mode === 'listening') checkOver(); },
           // A server error message does not always end the call: keep the line open and only react if it really drops.
           onError: (m: string) => { console.log('[voice] error', m); setWarn(String(m)); },
           onDisconnect: (d: { reason: string; message?: string }) => {
